@@ -75,7 +75,8 @@ Pins på S3-boardet vælges blandt de ledige på stiftrækken (kamerapins).
 
 ## Protokol (udkast)
 
-**Sender → bro:** formatversion, tæller, temperatur (1/100 °C), batteri (mV), antal gensendinger.
+**Sender → bro:** formatversion, tæller, temperatur (1/100 °C), batteri (mV), antal gensendinger,
+sendestyrke (dBm).
 **Bro → sender (ACK):** tæller, RSSI og SNR for den modtagne pakke.
 **Bro → S3 (UART):** temperatur, batteri, målingens alder, LoRa RSSI/SNR. Broen sender kun en værdi, der er
 under ca. 90 minutter gammel. Ellers sender den "ingen data", så en gammel værdi ikke uploades som ny.
@@ -112,6 +113,14 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 
 Én pakke hvert 30. minut ligger langt under begge grænser.
 
+## Tidsplan
+
+| Periode | Fokus |
+|---|---|
+| Vinter 2026/27 | Firmware, test i skuret og haven. Kulde- og batteritest |
+| Forår/sommer 2027 | Langtidstest af hele kæden (sender, bro, LTE-board i samme kasse), endelige kasser |
+| Midt i august 2027 | Opsætning ved søen ved sæsonstart |
+
 ## Faser
 
 ### 1. Bluetooth i haven (i gang)
@@ -141,7 +150,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [ ] Senderen i kasse på stolpe, føleren i en spand vand
 - [ ] Uger uden huller i kurven
 - [ ] Mål strømforbruget på sender og bro
-- [ ] Margintest: sænk sendestyrken (fx 0 dBm) og se, om broen stadig hører
+- [ ] Senderen i kassen på en stolpe ved skuret (rigtigt vejr, kun afstanden mangler)
+- [ ] Margintest: senderen skifter mellem fx 22, 10 og 0 dBm (evt. -9 dBm) og sender styrken med i
+  pakken. Søen har ca. 20-30 dB mere tab end skuret (afstand + træer). Virker 0 dBm med SNR ≥ 0 dB,
+  er der god margin ved søen
 - [ ] Optimer broen (RX duty cycle, dyb dvale) og mål igen
 
 ### 5. Søen
@@ -170,6 +182,8 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-11-21 | Måling ca. hvert 30. minut, stabilitet frem for hyppighed |
 | 2026-11-21 | Broen har sit eget batteri |
 | 2026-11-21 | Ledning mellem bro og S3-board: WAKE + UART + GND, ingen Bluetooth imellem |
+| 2026-11-27 | Det gamle A7670-board kan også bruges som LTE-board, da forbindelsen er en ledning (ikke besluttet) |
+| 2026-11-27 | Broen og LTE-boardet bygges ind i samme kasse, hver med sit eget batteri. LTE har ekstern antenne, som placeres et stykke fra LoRa-antennen |
 
 ## Erfaringer
 
