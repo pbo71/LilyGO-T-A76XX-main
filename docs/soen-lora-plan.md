@@ -31,12 +31,32 @@ LoRa punkt-til-punkt (rå LoRa med RadioLib), ikke LoRaWAN: ingen gateway, netv�
 
 | Enhed | Hardware | Status |
 |---|---|---|
-| Sender | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Bestilt 2026-11-21 |
-| Bro | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Bestilt 2026-11-21 |
+| Sender | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Modtaget 2026-11-26 |
+| Bro | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Modtaget 2026-11-26 |
 | Hyttens board | LilyGO T-SIM7670G-S3-Standard, `s3/S3Firmware` | Kører (test i soveværelset) |
 | Bluetooth-test | XIAO nRF52840, `xiao/XiaoBleSender` | Kører i skuret (Coded PHY) |
 
 Hvert kit har XIAO ESP32S3, Wio-SX1262, LoRa-antenne og 2,4 GHz-antenne og leveres med Meshtastic.
+Modtaget 2026-11-26.
+
+### Pins på XIAO ESP32S3 + Wio-SX1262
+
+Fra Meshtastics `variants/esp32s3/seeed_xiao_s3/variant.h`. Tjek mod Seeeds diagram før lodning.
+
+| SX1262 | GPIO | XIAO-pin |
+|---|---|---|
+| SCK | 7 | D8 |
+| MISO | 8 | D9 |
+| MOSI | 9 | D10 |
+| NSS (CS) | 41 | B2B-stik under XIAO |
+| RESET | 42 | B2B-stik |
+| DIO1 | 39 | B2B-stik |
+| BUSY | 40 | B2B-stik |
+| RXEN | 38 | B2B-stik |
+
+DIO2 styrer antenneswitchen. DIO3 giver TCXO 1,8 V. Brugerknap GPIO21, LED GPIO48.
+Fri til egne formål: D0-D7 (GPIO1-6, 43, 44). Ingen batterimåling på kortet (`BATTERY_PIN -1`).
+Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
 ### Forbindelse bro ↔ S3-board
 
@@ -85,11 +105,11 @@ Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 - [ ] Følg batteriets fald i kulde
 
 ### 2. Meshtastic-test, når kittene kommer
-- [ ] Forbind iPhone (Meshtastic-app) til et kit
+- [x] Forbind iPhone (Meshtastic-app) til begge kit, region EU_868, samme preset. De hører hinanden
 - [ ] Gåtur med det ene kit, aflæs RSSI/SNR på afstand (over 100 m med huse/træer)
 
 ### 3. Egen firmware
-- [ ] Tjek diagrammet: SX1262-pins på ESP32S3-kittet og ledig pin til DS18B20
+- [x] SX1262-pins på ESP32S3-kittet og ledig pin til DS18B20 (fra Meshtastic, se Pins)
 - [ ] Spændingsdeler til batterimåling på senderen (XIAO ESP32S3 kan ikke selv måle)
 - [ ] PlatformIO-projekt til senderen (dyb dvale, DS18B20, LoRa, ACK, gensendelse)
 - [ ] PlatformIO-projekt til broen, først den simple version (altid vågen)
@@ -136,3 +156,6 @@ Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 - iPhone (iPhone 13, nRF Connect) kan ikke se Coded PHY.
 - Metal tæt på antennen (ståltag 25 cm væk) koster signal.
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
+- Meshtastic: de to kit hørte ikke hinanden, fordi det ene havde forkert region, og de stod på hver sit
+  preset (Medium og Long). Region og modem-preset skal være ens på begge. Det samme gælder vores egen
+  firmware: frekvens, SF, båndbredde og sync word skal matche.
