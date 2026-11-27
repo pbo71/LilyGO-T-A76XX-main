@@ -58,6 +58,10 @@ DIO2 styrer antenneswitchen. DIO3 giver TCXO 1,8 V. Brugerknap GPIO21, LED GPIO4
 Fri til egne formål: D0-D7 (GPIO1-6, 43, 44). Ingen batterimåling på kortet (`BATTERY_PIN -1`).
 Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
+### Ledninger på senderen
+
+![Ledningsdiagram for senderen](images/soen-sender-wiring.svg)
+
 ### Forbindelse bro ↔ S3-board
 
 | Signal | Retning | Note |
