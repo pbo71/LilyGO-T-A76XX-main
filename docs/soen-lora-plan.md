@@ -88,6 +88,19 @@ Radioindstillinger (åbne): frekvens, SF10-SF12, båndbredde, sendestyrke.
 
 Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 
+### Batteri og sæson
+
+Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
+
+- **Sender:** én 18650 Li-ion (3000-3500 mAh, kvalitetscelle) på XIAO'ens BAT-plader, gerne i holder.
+  Lades hjemme ved stuetemperatur, kører kun på afladning i frost.
+  Ca. 2,5 mAh pr. døgn giver ca. 600 mAh pr. sæson. Én opladning pr. sæson er rigeligt, også med halv
+  kapacitet i kulde. Det er også i orden at lade 1-2 gange i løbet af vinteren, så der er plads til at måle
+  oftere eller sende med mere margin.
+- **Bro:** ved ca. 1 mA bliver det ca. 24 mAh pr. døgn og ca. 5,8 Ah pr. sæson. Det kræver flere 18650 parallelt,
+  en opladning midt i sæsonen eller strøm fra hyttens powerbank.
+- **Uden for sæsonen:** tag batterierne hjem og opbevar dem ved ca. 50-60 % opladning.
+
 ## Regler for 868 MHz (EU)
 
 - 868,0-868,6 MHz: højst 1 % sendetid, 25 mW ERP.
@@ -106,6 +119,10 @@ Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 
 ### 2. Meshtastic-test, når kittene kommer
 - [x] Forbind iPhone (Meshtastic-app) til begge kit, region EU_868, samme preset. De hører hinanden
+- [x] Et kit i skuret, et på kontoret (2026-11-27): SNR 7,0 dB, RSSI -64 dBm (LongFast). Bluetooth fra
+  skuret til soveværelset lå på -89 til -94 dBm, og kontoret ligger længere væk end soveværelset. LoRa sender med op til 22 dBm mod
+  XIAO'ens 8 dBm, men omkring 65 dB margin til LongFasts grænse (ca. -130 dBm)
+- [ ] Følg SNR/RSSI i skuret over nogle døgn (vejr, stabilitet)
 - [ ] Gåtur med det ene kit, aflæs RSSI/SNR på afstand (over 100 m med huse/træer)
 
 ### 3. Egen firmware
@@ -125,6 +142,7 @@ Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 
 ### 5. Søen
 - [ ] Kasse printet i ASA eller PETG, pakning i låget, drænhul, silicagel
+- [ ] Hurtig montering på stolpen (beslag/skinne), så hele kassen med føler kan tages med hjem og lades
 - [ ] Stolpe i søen: antennen mindst 1 m over vandet, kassen vender mod hytten
 - [ ] Broen i et vindue mod søen
 - [ ] Hyttens board skiftes fra den gamle A7670 til et S3-board
