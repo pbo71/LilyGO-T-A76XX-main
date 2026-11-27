@@ -1,0 +1,101 @@
+# Release-flow
+
+Sådan går kode fra en ændring til et board i felten. Den tekniske opsætning af OTA står i
+[OTA_SETUP_GUIDE.md](../OTA_SETUP_GUIDE.md). Dette dokument beskriver arbejdsgangen.
+
+## To repoer
+
+| Repo | Synlighed | Indhold |
+|---|---|---|
+| `LilyGO-T-A76XX-main` (dette repo) | Privat | Kildekode, dokumentation, hjemmeside (`web/`) |
+| `pbo71/esp-firmware` | **Offentligt** | Kun færdige firmwarefiler, som boardsene henter over mobilnettet |
+
+Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source/repos/esp-firmware`.
+
+## Branches i kilderepoet
+
+- Der arbejdes på **`development1`**. Ændringer testes på hardware herfra.
+- Claude committer, når du beder om det. **Du pusher selv.**
+- Der laves ingen pull requests til `main`, medmindre du beder om det.
+
+## Projekter og boards
+
+| Projekt | Board | Build-env | OTA-mappe |
+|---|---|---|---|
+| `examples/A7670ETest` | Testboard (T-A7670E, ESP32) | `T-A7670X` | `a7670e` |
+| `examples/A7670ETest` | Saunaboard ved Søen (T-A7670E) | `T-A7670X` | `a7670e-stable` |
+| `s3/S3Firmware` | T-SIM7670G-S3-Standard | `T-SIM7670G-S3` | `sim7670g-s3` (ikke udgivet) |
+| `xiao/XiaoBleSender` | XIAO nRF52840 i skuret | `xiao` | Ingen OTA, flashes via USB |
+| `examples/SoenA7670Temp` | Gammel sauna-firmware | | Rør ikke, kun historik |
+
+Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
+ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
+
+Udgivet pr. 2026-11-27: `a7670e` v15, `a7670e-stable` v14.
+
+## Faste regler
+
+- `secrets.h` (`examples/A7670ETest/secrets.h`, `s3/S3Firmware/src/secrets.h`) og `web/config.php`
+  committes **aldrig**.
+- Provision-buildet (`*-provision`) indeholder hemmelighederne og udgives **aldrig**.
+  `tools/ota_publish.py` nægter at udgive det.
+- Ingen push til `esp-firmware` uden din godkendelse, fordi repoet er offentligt.
+- Saunaboardet (`a7670e-stable`) opdateres kun, når du har set versionen virke på testboardet
+  og siger ja.
+- Backup-filen af saunaboardets gamle flash (`source/repos/backups/soen-a7670-2026-11-12-full.bin`, uden
+  for repoet) indeholder Søens nøgle og skal aldrig i git.
+
+## En release (A7670ETest)
+
+1. **Ret koden** på `development1` og hæv `FIRMWARE_VERSION` i `HttpsBuiltlnGet.ino`.
+2. **Byg:** `pio run -e T-A7670X`
+3. **Test på USB** (valgfrit, men anbefalet ved større ændringer):
+   `pio run -e T-A7670X -t upload -t monitor`
+4. **Commit** i kilderepoet. Du pusher.
+5. **Udgiv til testmappen:**
+   ```bash
+   python -I tools/ota_publish.py ../esp-firmware
+   git -C ../esp-firmware add a7670e
+   git -C ../esp-firmware commit -m "Firmware version N"
+   git -C ../esp-firmware push        # kun efter godkendelse
+   ```
+6. **Vent:** Testboardet henter versionen ved næste tjek. `raw.githubusercontent.com` kan cache
+   `version.txt` i op til 5 minutter. Tryk reset for at tjekke med det samme.
+7. **Tjek** ThingSpeak og hjemmesiden: field1 viser den kørende version.
+8. **Stable** (kun efter din godkendelse):
+   ```bash
+   python -I tools/ota_publish.py ../esp-firmware a7670e-stable
+   git -C ../esp-firmware add a7670e-stable
+   git -C ../esp-firmware commit -m "Firmware version N to stable"
+   git -C ../esp-firmware push
+   ```
+
+Går en ny version ned, eller sender den ikke data inden for 3 kørsler, ruller boardet selv tilbage og
+installerer ikke den version igen. Ret fejlen, og udgiv N+1.
+
+## S3Firmware
+
+Flashes indtil videre via USB:
+
+```bash
+cd s3/S3Firmware
+pio run -e T-SIM7670G-S3 -t upload
+```
+
+Boardet går i deep sleep og slipper USB. Hold **BOOT**, tryk **RST**, slip BOOT, flash, og tryk RST
+bagefter.
+
+Mappen `sim7670g-s3` er ikke oprettet i `esp-firmware` endnu. `tools/ota_publish.py` kender kun
+A7670ETest og skal udvides, før S3'en kan opdateres over OTA.
+
+## Første flash af et nyt board
+
+1. Udfyld `secrets.h` ud fra `secrets.h.example`.
+2. Flash provision-buildet én gang via USB, fx `pio run -e T-A7670X-provision -t upload -t monitor`.
+   Loggen skal vise `PROVISION: secrets written to NVS`.
+3. Flash det almindelige build. Hemmelighederne bliver liggende i NVS.
+
+## Hjemmesiden
+
+`web/` uploades manuelt til webhotellet (iot.boegebjerg.eu). Claude kan ikke uploade dertil.
+`web/config.php` har hemmeligheden og committes ikke.
