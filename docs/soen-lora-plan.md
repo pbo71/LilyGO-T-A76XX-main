@@ -81,7 +81,18 @@ sendestyrke (dBm).
 **Bro → S3 (UART):** temperatur, batteri, målingens alder, LoRa RSSI/SNR. Broen sender kun en værdi, der er
 under ca. 90 minutter gammel. Ellers sender den "ingen data", så en gammel værdi ikke uploades som ny.
 
-Radioindstillinger (åbne): frekvens, SF10-SF12, båndbredde, sendestyrke.
+Radioindstillinger i første version (`lora/SoenLora/include/soen_radio.h`): 869,5 MHz, SF10, 125 kHz,
+CR 4/5, sync word 0x12, 22 dBm. Ca. 0,3 s pr. pakke, SNR-grænse ca. -15 dB. Kan ændres efter testene, men
+skal altid være ens på sender og bro.
+
+Første version i koden: datapakken er 12 bytes (magic, version, type, sender-id, tæller, temperatur,
+batteri, forsøg, sendestyrke). ACK'en er 9 bytes (tæller, RSSI og SNR, som broen hørte pakken). Broen venter
+30 ms, før den sender ACK, og senderen lytter ca. 0,8 s. Tælleren ligger i RTC-hukommelsen og starter forfra
+efter strømsvigt. Broen tæller tabte målinger ud fra hullerne i tælleren.
+
+Flash: `pio run -d lora/SoenLora -e sender-test -t upload` (eller `sender`/`bridge`). Det overskriver
+Meshtastic. Med native USB ender kittet tit i bootloaderen på en ny COM-port (303A:1001) efter første forsøg.
+Flash så igen på den port.
 
 ## Strøm
 
@@ -140,9 +151,14 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 
 ### 3. Egen firmware
 - [x] SX1262-pins på ESP32S3-kittet og ledig pin til DS18B20 (fra Meshtastic, se Pins)
-- [ ] Spændingsdeler til batterimåling på senderen (XIAO ESP32S3 kan ikke selv måle)
-- [ ] PlatformIO-projekt til senderen (dyb dvale, DS18B20, LoRa, ACK, gensendelse)
-- [ ] PlatformIO-projekt til broen, først den simple version (altid vågen)
+- [x] Spændingsdeler til batterimåling på senderen (XIAO ESP32S3 kan ikke selv måle). 2026-11-28: viser
+  4197-4201 mV på en celle, som laderen lige havde meldt fuld (4,20 V). Faktor 2,0 passer
+- [x] DS18B20 og spændingsdeler loddet på senderen (2026-11-28). Føleren læser 23,50 °C i stuen
+- [x] PlatformIO-projekt `lora/SoenLora` med `sender`, `sender-test` og `bridge` (RadioLib 7.8.1)
+- [x] Første link i samme rum (2026-11-28, `sender-test` hvert minut, broen altid vågen): alle pakker på første
+  forsøg med ACK, RSSI -27 dBm, SNR 8 dB, frekvensfejl ca. 200 Hz
+- [ ] Senderen i skuret, broen på kontoret: log over et døgn (huller, gensendinger, RSSI/SNR)
+- [ ] `sender` med dyb dvale og 30 minutter: tjek at den vågner hver gang, og mål strømmen i dvale
 - [ ] S3: WAKE + UART, nye felter (navn i NVS / feltplan, se åbne spørgsmål)
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
 
