@@ -157,7 +157,13 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [x] PlatformIO-projekt `lora/SoenLora` med `sender`, `sender-test` og `bridge` (RadioLib 7.8.1)
 - [x] Første link i samme rum (2026-11-28, `sender-test` hvert minut, broen altid vågen): alle pakker på første
   forsøg med ACK, RSSI -27 dBm, SNR 8 dB, frekvensfejl ca. 200 Hz
-- [ ] Senderen i skuret, broen på kontoret: log over et døgn (huller, gensendinger, RSSI/SNR)
+- [x] Senderen i skuret (antenne vandret, tæt på ståltaget), broen på kontoret (antenne lodret), 2026-11-28
+  18:37-19:01: 25 pakker, alle på første forsøg, RSSI -71 til -80 dBm (gns. -74,9), SNR gns. 9,3 dB.
+  Ca. 10 dB under Meshtastic fra skuret (-64 dBm), ikke forklaret
+- [x] Puck'en på stolpen ved skuret, 2 m fra før, antennen lodret (2026-11-28 19:05): RSSI -73 til -76 dBm
+  (gns. -74,0), SNR 8,7 dB, ingen gensendinger. Ingen målbar gevinst, men mindre udsving.
+  Frekvensfejlen steg fra 170 til 330 Hz, da senderen kølede ned til 0,9 °C (TCXO-drift, ufarligt)
+- [ ] Log over et døgn med senderen på stolpen (huller, gensendinger, RSSI/SNR)
 - [ ] `sender` med dyb dvale og 30 minutter: tjek at den vågner hver gang, og mål strømmen i dvale
 - [ ] S3: WAKE + UART, nye felter (navn i NVS / feltplan, se åbne spørgsmål)
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
