@@ -163,7 +163,9 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [x] Puck'en på stolpen ved skuret, 2 m fra før, antennen lodret (2026-11-28 19:05): RSSI -73 til -76 dBm
   (gns. -74,0), SNR 8,7 dB, ingen gensendinger. Ingen målbar gevinst, men mindre udsving.
   Frekvensfejlen steg fra 170 til 330 Hz, da senderen kølede ned til 0,9 °C (TCXO-drift, ufarligt)
-- [ ] Log over et døgn med senderen på stolpen (huller, gensendinger, RSSI/SNR)
+- [x] Log over natten med senderen på stolpen (2026-11-28 18:37 til 2026-11-29 09:07, `sender-test`): 870
+  pakker, ingen huller, ingen gensendinger. RSSI gns. -70,1 dBm (-66 til -80), timegennemsnit -69 til -71
+  hele natten. SNR gns. 8,6 dB. Temperatur ned til 0,13 °C. Batteri 4182 → 3930 mV (altid vågen)
 - [ ] `sender` med dyb dvale og 30 minutter: tjek at den vågner hver gang, og mål strømmen i dvale
 - [ ] S3: WAKE + UART, nye felter (navn i NVS / feltplan, se åbne spørgsmål)
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
@@ -173,16 +175,35 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [ ] Uger uden huller i kurven
 - [ ] Mål strømforbruget på sender og bro
 - [ ] Senderen i kassen på en stolpe ved skuret (rigtigt vejr, kun afstanden mangler)
-- [ ] Margintest: senderen skifter mellem fx 22, 10 og 0 dBm (evt. -9 dBm) og sender styrken med i
-  pakken. Søen har ca. 20-30 dB mere tab end skuret (afstand + træer). Virker 0 dBm med SNR ≥ 0 dB,
-  er der god margin ved søen
+- [x] Margintest (`sender-margin`, styrken følger tælleren: 22, 10, 0, -9 dBm). Senderen på stolpen, broen
+  inde i huset 32,5 m væk, 2026-11-29 09:30-14:20: 291 pakker, 0 tabt, 0 gensendinger.
+
+  | Styrke | Pakker | RSSI gns. (spænd) | SNR gns. (spænd) |
+  |---|---|---|---|
+  | 22 dBm | 73 | -76,4 (-81 til -71) | 8,7 dB (7,8 til 10,5) |
+  | 10 dBm | 73 | -83,2 (-88 til -78) | 8,1 dB (6,8 til 10,5) |
+  | 0 dBm | 73 | -98,1 (-114 til -92) | 2,4 dB (-12,5 til 6,0) |
+  | -9 dBm | 72 | -107,1 (-113 til -102) | -5,7 dB (-12,3 til -0,3) |
+
+  Margin ved 22 dBm: ca. 9 dB SNR til SF10's grænse (-15 dB) ved -9 dBm plus 31 dB = ca. 40 dB, ca. 34 dB
+  i værste fald (fading-dyk på ca. 7 dB). Trinene 22 → 0 og 0 → -9 passer (21,7 og 9 dB), men "10 dBm"
+  giver reelt ca. 15 dBm. Ved fuld styrke er SNR ikke et mål for marginen, fordi den rammer et loft omkring
+  8-11 dB.
+
+  Vurdering af søen: fri luft over 32,5 m er ca. 61 dB, så huset og skuret koster ca. 30-35 dB (i alt ca.
+  91-96 dB). Søen: 99 m er ca. 71 dB, plus træer 10-20 dB og en trævæg 3-6 dB (i alt ca. 84-97 dB). Det er
+  altså omtrent det samme, og det giver ca. 30-40 dB margin ved 22 dBm. Kør `sender-margin` de første dage ved
+  søen for at få det målt.
 - [ ] Optimer broen (RX duty cycle, dyb dvale) og mål igen
 
 ### 5. Søen
 - [ ] Kasse printet i ASA eller PETG, pakning i låget, drænhul, silicagel
 - [ ] Hurtig montering på stolpen (beslag/skinne), så hele kassen med føler kan tages med hjem og lades
 - [ ] Stolpe i søen: antennen mindst 1 m over vandet, kassen vender mod hytten
-- [ ] Broen i et vindue mod søen
+- [ ] Broen ca. 2 m oppe på en bjælke under trætaget, antennen lodret og et par cm fri af bjælken.
+  Træ dæmper kun få dB. Hold den fri af metal (tagplader, tagrende, beslag). Ikke bag energiglas,
+  som kan dæmpe 20-30 dB. Placering: hytten ved saunaen (træ, lukket med vægge og dør i sæsonen), på
+  den øverste vandrette bjælke under taget. Ikke inde i selve saunaen (varme og fugt)
 - [ ] Hyttens board skiftes fra den gamle A7670 til et S3-board
 
 ## Åbne spørgsmål

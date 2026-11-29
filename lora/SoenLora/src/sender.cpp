@@ -21,6 +21,13 @@
 #define BAT_DIVIDER 2.0f // adjust against a multimeter if needed
 #define MAX_RESENDS 3
 
+#ifndef MARGIN_TEST
+#define MARGIN_TEST 0
+#endif
+// Margin test: the power follows the counter (counter % 4), so a lost counter tells which power failed.
+// SX1262 range is -9 to 22 dBm. The bridge answers at full power, so only the uplink is tested.
+static const int8_t marginPowers[] = {22, 10, 0, -9};
+
 SX1262 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO1, PIN_LORA_RESET, PIN_LORA_BUSY, SPI);
 OneWire oneWire(PIN_DS18B20);
 DallasTemperature sensors(&oneWire);
@@ -95,7 +102,7 @@ static void runCycle() {
     pkt.counter = counter;
     pkt.tempCenti = readTempCenti();
     pkt.batteryMv = readBatteryMv();
-    pkt.txPowerDbm = LORA_TX_POWER_DBM;
+    pkt.txPowerDbm = MARGIN_TEST ? marginPowers[counter % 4] : LORA_TX_POWER_DBM;
 
     if (pkt.tempCenti == SOEN_TEMP_NONE)
         Serial.printf("#%u temp -, battery %u mV\n", pkt.counter, pkt.batteryMv);
@@ -103,6 +110,9 @@ static void runCycle() {
         Serial.printf("#%u temp %.2f C, battery %u mV\n", pkt.counter, pkt.tempCenti / 100.0f, pkt.batteryMv);
 
     if (!radioOk) return;
+    int16_t pst = radio.setOutputPower(pkt.txPowerDbm);
+    if (pst != RADIOLIB_ERR_NONE) Serial.printf("  setOutputPower(%d) error %d\n", pkt.txPowerDbm, pst);
+    else if (MARGIN_TEST) Serial.printf("  tx %d dBm\n", pkt.txPowerDbm);
     statSent++;
     for (uint8_t attempt = 0; attempt <= MAX_RESENDS; attempt++) {
         if (attempt > 0) delay(500 + esp_random() % 2000);
