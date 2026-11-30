@@ -20,8 +20,12 @@ uploads fra hyttens board. Stabilitet er vigtigere end hyppighed, fordi vandtemp
 
 - **Sender (søen):** sover i dyb dvale. Vågner ca. hvert 30. minut, måler, sender en LoRa-pakke og venter
   på kvittering (ACK). Sender igen op til 3 gange med tilfældig ventetid, hvis ACK mangler.
-- **Bro (hytten):** SX1262 lytter i intervaller (RX duty cycle). ESP32 sover og vækkes af DIO1, når en pakke
-  kommer, gemmer målingen og kvitterer. Vækkes også af WAKE fra S3-boardet og svarer over UART.
+- **Bro (hytten):** sover i dyb dvale og lytter i faste vinduer. Senderen sender meget regelmæssigt (hver
+  1794-1799 s målt), så broen vågner på timer ca. 15 s før den forventede pakke, lytter i ca. 30 s, kvitterer,
+  gemmer målingen i RTC-hukommelsen og sover igen. Misser den pakken (fx efter strømsvigt), lytter den
+  uafbrudt, til den har fanget senderen igen. Vækkes også af WAKE fra S3-boardet og svarer over UART.
+  DIO1 kan ikke vække fra dyb dvale: den sidder på GPIO39, og kun GPIO0-21 kan vække ESP32-S3 fra dyb dvale
+  (fra let dvale kan alle GPIO). WAKE skal derfor sidde på D0-D5 (GPIO1-6).
 - **S3-board (hytten):** sætter WAKE høj ved hver timelig opvågning, læser den seneste måling over UART og
   uploader den sammen med de øvrige felter.
 
@@ -66,7 +70,7 @@ Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
 | Signal | Retning | Note |
 |---|---|---|
-| WAKE | S3 → bro | Vækker broen fra dyb dvale (ext0) |
+| WAKE | S3 → bro | Vækker broen fra dyb dvale (ext0). Skal sidde på D0-D5 på broen |
 | TX/RX | begge veje | UART, fx 9600 eller 115200 baud |
 | GND | fælles | Fælles stel, hver enhed har sit eget batteri |
 
@@ -99,8 +103,10 @@ Flash så igen på den port.
 | Enhed | Forventet gennemsnit | Kommentar |
 |---|---|---|
 | Sender | ca. 0,1-0,2 mA | Dyb dvale, kort opvågning hvert 30. min. Skal måles |
-| Bro, altid vågen | ca. 5-8 mA | Kun til de første tests |
-| Bro, optimeret | ca. 1 mA eller mindre | RX duty cycle + dyb dvale + WAKE. Skal måles |
+| Bro, altid vågen | ca. 30-50 mA | ESP32-S3 vågen. Kun til test på USB |
+| Bro, radio lytter hele tiden + let dvale | ca. 5-6 mA (130 mAh/døgn) | En 18650 holder ca. 3 uger |
+| Bro, RX duty cycle + let dvale | ca. 1-1,5 mA | Ca. 2-3 måneder. Senderen skal have lang preamble |
+| Bro, faste lyttevinduer + dyb dvale | ca. 2-4 mAh/døgn | Valgt (2026-11-30). Hele sæsonen på én 18650. Skal måles |
 
 Estimater, ikke målinger. Mål med en strømprofiler (fx PPK2).
 
@@ -113,8 +119,8 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   Ca. 2,5 mAh pr. døgn giver ca. 600 mAh pr. sæson. Én opladning pr. sæson er rigeligt, også med halv
   kapacitet i kulde. Det er også i orden at lade 1-2 gange i løbet af vinteren, så der er plads til at måle
   oftere eller sende med mere margin.
-- **Bro:** ved ca. 1 mA bliver det ca. 24 mAh pr. døgn og ca. 5,8 Ah pr. sæson. Det kræver flere 18650 parallelt,
-  en opladning midt i sæsonen eller strøm fra hyttens powerbank.
+- **Bro:** med faste lyttevinduer ca. 2-4 mAh pr. døgn, ca. 0,5-1 Ah pr. sæson. Én 18650 rækker, med plads
+  til at lade 1-2 gange om vinteren ligesom senderen.
 - **Uden for sæsonen:** tag batterierne hjem og opbevar dem ved ca. 50-60 % opladning.
 
 ## Regler for 868 MHz (EU)
@@ -166,8 +172,12 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [x] Log over natten med senderen på stolpen (2026-11-28 18:37 til 2026-11-29 09:07, `sender-test`): 870
   pakker, ingen huller, ingen gensendinger. RSSI gns. -70,1 dBm (-66 til -80), timegennemsnit -69 til -71
   hele natten. SNR gns. 8,6 dB. Temperatur ned til 0,13 °C. Batteri 4182 → 3930 mV (altid vågen)
-- [ ] `sender` med dyb dvale og 30 minutter: tjek at den vågner hver gang, og mål strømmen i dvale
-- [ ] S3: WAKE + UART, nye felter (navn i NVS / feltplan, se åbne spørgsmål)
+- [x] `sender` med dyb dvale og 30 minutter på stolpen, første døgn (2026-11-29 15:10 til 2026-11-30 15:37):
+  50 pakker, ingen huller, ingen gensendinger, interval 1793-1799 s (RC-oscillatoren ca. 0,3 % hurtig).
+  RSSI gns. -76,6 dBm, SNR gns. 8,4 dB, 0,2-4,8 °C. Batteriet 4087 mV før og efter: faldet er under
+  målestøjen (±5 mV). Hvilestrømmen skal måles direkte med µA-område, eller over uger i loggen
+- [ ] WAKE + UART mellem broen og S3-boardet, mens broen kører på USB (hele kæden til ThingSpeak først)
+- [ ] S3: nye felter (navn i NVS / feltplan, se åbne spørgsmål)
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
 
 ### 4. Langtidstest i haven
@@ -194,7 +204,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   91-96 dB). Søen: 99 m er ca. 71 dB, plus træer 10-20 dB og en trævæg 3-6 dB (i alt ca. 84-97 dB). Det er
   altså omtrent det samme, og det giver ca. 30-40 dB margin ved 22 dBm. Kør `sender-margin` de første dage ved
   søen for at få det målt.
-- [ ] Optimer broen (RX duty cycle, dyb dvale) og mål igen
+- [ ] Broen med faste lyttevinduer og dyb dvale (timer + WAKE), genfangst efter tabt synkronisering. Mål strømmen
 
 ### 5. Søen
 - [ ] Kasse printet i ASA eller PETG, pakning i låget, drænhul, silicagel
@@ -211,8 +221,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - Hvilke ThingSpeak-felter skal vandtemperatur, senderens batteri og LoRa-signal have? Alle 8 er brugt
   på testkanalen (field6-8 er Bluetooth i dag).
 - Sendestyrke og SF: fast, eller lad senderen justere efter RSSI/SNR fra ACK?
-- Strøm til broen ved søen: 18650, solpanel eller powerbank (pas på auto-sluk ved lav strøm).
-- Faste tidsvinduer (synkroniseret via ACK) for at spare mere på broen?
+- Hvor bredt skal lyttevinduet være, og hvor længe skal broen lytte uafbrudt efter tabt synkronisering?
 - Batterikapacitet for senderen i frost.
 
 ## Beslutninger
@@ -227,6 +236,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-11-21 | Ledning mellem bro og S3-board: WAKE + UART + GND, ingen Bluetooth imellem |
 | 2026-11-27 | Det gamle A7670-board kan også bruges som LTE-board, da forbindelsen er en ledning (ikke besluttet) |
 | 2026-11-27 | Broen og LTE-boardet bygges ind i samme kasse, hver med sit eget batteri. LTE har ekstern antenne, som placeres et stykke fra LoRa-antennen |
+| 2026-11-30 | Broen bruger faste lyttevinduer og dyb dvale (ikke DIO1-opvågning, som GPIO39 ikke kan). Én 18650 til broen. WAKE + UART testes først med broen på USB |
 
 ## Erfaringer
 
