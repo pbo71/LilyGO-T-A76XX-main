@@ -98,6 +98,35 @@ Flash: `pio run -d lora/SoenLora -e sender-test -t upload` (eller `sender`/`brid
 Meshtastic. Med native USB ender kittet tit i bootloaderen på en ny COM-port (303A:1001) efter første forsøg.
 Flash så igen på den port.
 
+### Synkronisering af broen (faste lyttevinduer)
+
+Broen ved ikke selv, hvornår senderen sender. Den lærer det af den første pakke, den hører, og bruger så, at
+senderen sender hver halve time.
+
+- **Opstart:** broen lytter uafbrudt (radio i RX, ESP32 i let dvale, ca. 5-6 mA), indtil den har hørt
+  senderen. Det tager højst 30 minutter og koster højst ca. 3 mAh, én gang. I praksis: tænd broen først, og
+  tryk R på senderen, så sender den med det samme, og de er synkroniseret på få sekunder.
+- **Normal drift:** broen sover i dyb dvale til ca. 15 s før den forventede pakke og lytter i et vindue på ca.
+  30 s. Den måler senderens reelle interval mellem pakkerne (målt 1793-1799 s), så senderens unøjagtige ur
+  ikke gør noget.
+- **Tabt synkronisering** (en pakke forsvinder, senderen genstartes): næste vindue gøres bredere. Efter et par
+  missede vinduer lytter broen uafbrudt igen som ved opstart, til den har fanget senderen.
+- **Gensendelser:** en gensendt pakke kommer op til ca. 10 s senere end normalt, men senderens næste
+  opvågning regnes fra dens oprindelige opvågning. Derfor får datapakken et nyt felt, "ms siden opvågning",
+  så broen kan regne præcist tilbage. Det kræver pakkeformat version 2 på både sender og bro.
+- **WAKE fra S3-boardet** midt i en dvale ændrer ikke planen: broen svarer over UART og sover videre til næste
+  vindue. Tidspunktet ligger i RTC-hukommelsen.
+
+At lytte er det dyreste, broen gør (radioen ca. 5 mA mod næsten ingenting i dyb dvale). Lyttede den hele
+tiden, ville en 18650 være tom på ca. 3 uger. Det er bredden på vinduerne, der afgør, om batteriet holder
+sæsonen:
+
+| Situation | Hvor længe | Forbrug |
+|---|---|---|
+| Opstart, venter på første pakke | Højst 30 min, én gang | Højst ca. 3 mAh |
+| Normal drift, lyttevinduer | Ca. 30 s hvert 30. minut | Ca. 2 mAh pr. døgn |
+| Dyb dvale resten af tiden | Ca. 98 % af tiden | Næsten ingenting |
+
 ## Strøm
 
 | Enhed | Forventet gennemsnit | Kommentar |
