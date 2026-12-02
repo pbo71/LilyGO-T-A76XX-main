@@ -25,11 +25,20 @@ function age(ms) {
 }
 function timeText(ms, opts) { return new Date(ms).toLocaleString('da-DK', { timeZone: TZ, ...opts }); }
 
-// A value is stale when the latest report did not include it (e.g. the Bluetooth sensor was not
-// heard). Daily values (vDrop) are stale only after 36 hours.
+// A value is stale when the latest report did not include it (e.g. a sensor fault or the Bluetooth
+// sensor was not heard), or when it is over 9 hours old (the board has gone quiet; the night pause
+// is about 7.5 hours). Daily values (vDrop) are stale only after 36 hours.
+const STALE_AGE = 9 * 3600e3;
 function isStale(f, t, newest) {
   if (FIELDS[f].daily) return Date.now() - t > 36 * 3600e3;
-  return t < newest - 10 * 60e3;
+  return t < newest - 10 * 60e3 || Date.now() - t > STALE_AGE;
+}
+
+// "kl. 11.06" today, otherwise "1. dec. kl. 22.21"
+function since(t) {
+  const day = ms => timeText(ms, { dateStyle: 'short' });
+  const clock = `kl. ${timeText(t, { hour: '2-digit', minute: '2-digit' })}`;
+  return day(t) === day(Date.now()) ? clock : `${timeText(t, { day: 'numeric', month: 'short' })} ${clock}`;
 }
 
 // Colour of a value from the field's zones (undefined when the field has none)
@@ -71,16 +80,19 @@ function renderCards(latest) {
     const l = latest[f];
     if (!l) continue;
     const card = document.createElement('div');
-    card.className = isStale(f, l.t, newest) ? 'card stale' : 'card';
-    if (card.className.includes('stale')) card.title = 'Ikke med i seneste måling';
+    const stale = isStale(f, l.t, newest);
+    card.className = stale ? 'card stale' : 'card';
     const gauge = FIELDS[f].gauge;
     if (gauge) card.classList.add('gauge');
-    card.innerHTML = `<div class="label"></div>${gauge ? gaugeSvg(f, value(f, l.v)) : ''}<div class="value"></div><div class="age"></div>`;
-    const color = zoneColor(f, value(f, l.v));
+    card.innerHTML = `<div class="label"></div>${gauge ? gaugeSvg(f, value(f, l.v)) : ''}<div class="value"></div>` +
+      `<div class="age"></div>${stale ? '<div class="warn"></div>' : ''}`;
+    // A stale value keeps no zone colour, so an old 90 °C does not look like a hot sauna now
+    const color = stale ? undefined : zoneColor(f, value(f, l.v));
     if (color) card.querySelector('.value').style.color = color;
     card.querySelector('.label').textContent = label(f);
     card.querySelector('.value').textContent = `${fmt(f, l.v)} ${FIELDS[f].unit}`;
     card.querySelector('.age').textContent = age(l.t);
+    if (stale) card.querySelector('.warn').textContent = `⚠ Ikke opdateret siden ${since(l.t)}`;
     el.appendChild(card);
   }
 }
