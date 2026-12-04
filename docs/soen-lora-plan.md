@@ -205,6 +205,14 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   50 pakker, ingen huller, ingen gensendinger, interval 1793-1799 s (RC-oscillatoren ca. 0,3 % hurtig).
   RSSI gns. -76,6 dBm, SNR gns. 8,4 dB, 0,2-4,8 °C. Batteriet 4087 mV før og efter: faldet er under
   målestøjen (±5 mV). Hvilestrømmen skal måles direkte med µA-område, eller over uger i loggen
+- [x] Samme opsætning i 5 døgn (2026-11-29 14:41 til 2026-12-04 14:55, stoppet før ugen var gået, da vi
+  havde nok): 242 pakker, ingen huller, ingen gensendinger. Interval 1792-1801 s (gns. 1795,9 s) og ens fra
+  -2,4 til 7,9 °C, så temperaturen flytter ikke senderens ur målbart. Uden kabel-perioden (se nedenfor) RSSI
+  -70 til -90 dBm (gns. -75,9), SNR i loftet (5,3-11 dB). Frost ned til -2,4 °C ændrede intet.
+  Batteriet lå på 4084-4092 mV i døgngennemsnit hele perioden, ingen målbar aflading (kulde giver nogle få mV
+  lavere). 2026-12-01 06:10-15:50 lå et USB-kabel tæt op ad broens antenne: RSSI faldt til -91 til -104 dBm
+  og SNR helt ned til -4,25 dB, altså 13-31 dB tab. Efter kablet blev flyttet: -70 til -74 dBm, et par dB
+  bedre end før, så kablet har nok kostet lidt hele tiden
 - [ ] WAKE + UART mellem broen og S3-boardet, mens broen kører på USB (hele kæden til ThingSpeak først)
 - [ ] S3: nye felter (navn i NVS / feltplan, se åbne spørgsmål)
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
@@ -243,6 +251,9 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   Træ dæmper kun få dB. Hold den fri af metal (tagplader, tagrende, beslag). Ikke bag energiglas,
   som kan dæmpe 20-30 dB. Placering: hytten ved saunaen (træ, lukket med vægge og dør i sæsonen), på
   den øverste vandrette bjælke under taget. Ikke inde i selve saunaen (varme og fugt)
+- [ ] Kablerne til broen (WAKE, UART, GND, strøm) føres væk fra antennen ud af modulets bund og vinkelret på
+  antennen, ikke op langs den. Antennen skal sidde frit med 10-20 cm til kabler og metal, og så ingen kan
+  lægge ting op ad den (et USB-kabel kostede 13-31 dB i haven)
 - [ ] Hyttens board skiftes fra den gamle A7670 til et S3-board
 
 ## Åbne spørgsmål
@@ -266,6 +277,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-11-27 | Det gamle A7670-board kan også bruges som LTE-board, da forbindelsen er en ledning (ikke besluttet) |
 | 2026-11-27 | Broen og LTE-boardet bygges ind i samme kasse, hver med sit eget batteri. LTE har ekstern antenne, som placeres et stykke fra LoRa-antennen |
 | 2026-11-30 | Broen bruger faste lyttevinduer og dyb dvale (ikke DIO1-opvågning, som GPIO39 ikke kan). Én 18650 til broen. WAKE + UART testes først med broen på USB |
+| 2026-12-04 | Ugetesten stoppet efter 5 døgn uden et eneste tab. Det er nok til at gå videre |
 
 ## Erfaringer
 
@@ -273,6 +285,11 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - Coded PHY ændrer ikke RSSI, kun hvor svagt et signal der kan modtages (ca. -105 mod -97 dBm på 1M).
 - iPhone (iPhone 13, nRF Connect) kan ikke se Coded PHY.
 - Metal tæt på antennen (ståltag 25 cm væk) koster signal.
+- Et kabel tæt op ad antennen koster endnu mere: et USB-kabel ved broens antenne gav 13-31 dB tab
+  (2026-12-01). Når både RSSI og SNR falder, er det signalet, der svækkes (skygge eller en forstyrret
+  antenne). Falder kun SNR ved normal RSSI, er det støj.
+- Senderens interval på 30 minutter varierede kun 1792-1801 s over 5 døgn og fra -2,4 til 7,9 °C. Det er
+  et godt grundlag for brovinduerne på ±15 s.
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
 - Meshtastic: de to kit hørte ikke hinanden, fordi det ene havde forkert region, og de stod på hver sit
   preset (Medium og Long). Region og modem-preset skal være ens på begge. Det samme gælder vores egen
