@@ -68,14 +68,18 @@ Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
 ### Forbindelse bro ↔ S3-board
 
-| Signal | Retning | Note |
-|---|---|---|
-| WAKE | S3 → bro | Vækker broen fra dyb dvale (ext0). Skal sidde på D0-D5 på broen |
-| TX/RX | begge veje | UART, fx 9600 eller 115200 baud |
-| GND | fælles | Fælles stel, hver enhed har sit eget batteri |
+| Signal | Retning | Broen | S3-boardet | Note |
+|---|---|---|---|---|
+| WAKE | S3 → bro | D1 (GPIO2) | 21 | Høj = spørg efter målingen. Vækker broen fra dyb dvale senere (ext0, derfor D0-D5). Broen har intern pull-down |
+| Data | bro → S3 | D4 (GPIO5, TX) | RX-benet (GPIO44) | UART 115200 baud |
+| Data | S3 → bro | D5 (GPIO6, RX) | TX-benet (GPIO43) | Bruges ikke endnu |
+| GND | fælles | GND | GND | Hver enhed har sit eget batteri |
 
 1 kΩ i serie på hver signalledning, så en enhed uden strøm ikke fødes gennem beskyttelsesdioderne.
-Pins på S3-boardet vælges blandt de ledige på stiftrækken (kamerapins).
+TX og RX skal krydses. Benene mærket TX og RX på S3-boardet er UART0 (GPIO43/44), ikke 47/14. Loggen går over
+USB, så UART0 er fri. Boot-ROM'en skriver lidt tekst på TX ved hver opstart, men broen læser ikke sin RX.
+Broen bruger ikke D6/D7 (UART0), fordi dens egen opstartstekst ellers ville ende hos S3-boardet. D0 holdes fri
+til en spændingsdeler til broens batteri.
 
 ## Protokol (udkast)
 
@@ -84,6 +88,19 @@ sendestyrke (dBm).
 **Bro → sender (ACK):** tæller, RSSI og SNR for den modtagne pakke.
 **Bro → S3 (UART):** temperatur, batteri, målingens alder, LoRa RSSI/SNR. Broen sender kun en værdi, der er
 under ca. 90 minutter gammel. Ellers sender den "ingen data", så en gammel værdi ikke uploades som ny.
+
+I koden (2026-12-05): S3-boardet hæver WAKE og venter op til 2 s på én linje. Broen svarer på en stigende
+flanke, i dag efter ca. 5 ms:
+
+```
+$SOEN,1,<tæller>,<alder s>,<temp 1/100 °C, tom = følerfejl>,<batteri mV>,<RSSI dBm>,<SNR 1/4 dB>*HH
+$SOEN,1,NODATA*HH
+```
+
+HH er XOR af tegnene mellem `$` og `*`, som i NMEA. Eksempel: `$SOEN,1,291,38,-200,4081,-76,32*04` er pakke
+291, modtaget for 38 s siden, -2,00 °C, 4081 mV, -76 dBm og SNR 8 dB. S3-boardet lægger temperatur, batteri
+og RSSI i field6-8. Ved intet svar, forkert checksum eller NODATA udelades felterne. Svarer broen ikke, logger
+S3-boardet, om RX-ledningen hviler høj (forbundet) eller lav (ledning mangler eller broen er slukket).
 
 Radioindstillinger i første version (`lora/SoenLora/include/soen_radio.h`): 869,5 MHz, SF10, 125 kHz,
 CR 4/5, sync word 0x12, 22 dBm. Ca. 0,3 s pr. pakke, SNR-grænse ca. -15 dB. Kan ændres efter testene, men
@@ -213,8 +230,14 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   lavere). 2026-12-01 06:10-15:50 lå et USB-kabel tæt op ad broens antenne: RSSI faldt til -91 til -104 dBm
   og SNR helt ned til -4,25 dB, altså 13-31 dB tab. Efter kablet blev flyttet: -70 til -74 dBm, et par dB
   bedre end før, så kablet har nok kostet lidt hele tiden
-- [ ] WAKE + UART mellem broen og S3-boardet, mens broen kører på USB (hele kæden til ThingSpeak først)
-- [ ] S3: nye felter (navn i NVS / feltplan, se åbne spørgsmål)
+- [x] WAKE + UART mellem broen og S3-boardet, mens broen kører på USB (2026-12-05, S3 v4). Hele kæden virker:
+  pakke #291 fra stolpen (-2,00 °C) nåede ThingSpeak 46 s efter, den blev sendt. Svaret kommer efter 4-7 ms.
+  Første forsøg fejlede, fordi ledningerne sad på S3-boardets TX/RX-ben (GPIO43/44) og ikke på 47/14 som i
+  koden. Koden bruger nu TX/RX-benene. Broen retter også en gammel fejl: samme tæller ved første forsøg
+  betyder, at senderen er genstartet, ikke en gensending
+- [x] S3: field6-8 på testkanalen er nu LoRa (temperatur, senderens batteri, RSSI) i stedet for Bluetooth.
+  `REMOTE_SENSOR_LORA 0` skifter tilbage. Felterne er omdøbt i ThingSpeak (Lora Temp, Lora Batteri, Lora RSSI),
+  og hjemmesiden følger med
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
 
 ### 4. Langtidstest i haven
@@ -258,8 +281,8 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 
 ## Åbne spørgsmål
 
-- Hvilke ThingSpeak-felter skal vandtemperatur, senderens batteri og LoRa-signal have? Alle 8 er brugt
-  på testkanalen (field6-8 er Bluetooth i dag).
+- Hvilke ThingSpeak-felter skal vandtemperatur, senderens batteri og LoRa-signal have på Søen-kanalen?
+  Testkanalen bruger field6-8 (2026-12-05). På Søen hedder field6 i dag FirmwareVersion.
 - Sendestyrke og SF: fast, eller lad senderen justere efter RSSI/SNR fra ACK?
 - Hvor bredt skal lyttevinduet være, og hvor længe skal broen lytte uafbrudt efter tabt synkronisering?
 - Batterikapacitet for senderen i frost.
@@ -278,6 +301,8 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-11-27 | Broen og LTE-boardet bygges ind i samme kasse, hver med sit eget batteri. LTE har ekstern antenne, som placeres et stykke fra LoRa-antennen |
 | 2026-11-30 | Broen bruger faste lyttevinduer og dyb dvale (ikke DIO1-opvågning, som GPIO39 ikke kan). Én 18650 til broen. WAKE + UART testes først med broen på USB |
 | 2026-12-04 | Ugetesten stoppet efter 5 døgn uden et eneste tab. Det er nok til at gå videre |
+| 2026-12-05 | Testkanalens field6-8 viser LoRa i stedet for Bluetooth. Bluetooth-modulet bruges ikke længere |
+| 2026-12-05 | Broen svarer S3-boardet med en tekstlinje i NMEA-stil med checksum, 115200 baud, når WAKE går høj |
 
 ## Erfaringer
 
