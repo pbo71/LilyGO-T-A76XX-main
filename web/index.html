@@ -30,22 +30,22 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
-// Test board (A7670ETest firmware with the Bluetooth sensor in fields 6-8)
+// Test board (S3 board; fields 6-8 come from the LoRa bridge since S3 v4, from the Bluetooth sensor before)
 const PAGE = {
   channel: 2695386,
   fields: {
     field2: { name: 'Udetemperatur', unit: '°C', digits: 1 },
     field3: { name: 'Indendørs temperatur', unit: '°C', digits: 0 },
-    field6: { name: 'BT temperatur', unit: '°C', digits: 1 },
+    field6: { name: 'LoRa temperatur', unit: '°C', digits: 1 },
     field4: { name: 'Batteri', unit: 'V', digits: 2, scale: 0.001 },
-    field7: { name: 'BT batteri', unit: 'V', digits: 2, scale: 0.001 },
+    field7: { name: 'LoRa batteri', unit: 'V', digits: 2, scale: 0.001 },
     field5: { name: 'Batterifald pr. døgn', unit: 'mV', digits: 0, daily: true },
-    field8: { name: 'BT signal', unit: 'dBm', digits: 0 },
+    field8: { name: 'LoRa signal', unit: 'dBm', digits: 0 },
   },
   charts: [
     { title: 'Temperatur', fields: ['field3', 'field6', 'field2'], unit: '°C' },
     { title: 'Batteri', fields: ['field4', 'field7'], unit: 'V', minSpan: 0.1 },
-    { title: 'Bluetooth-signal', fields: ['field8'], unit: 'dBm' },
+    { title: 'LoRa-signal', fields: ['field8'], unit: 'dBm' },
   ],
 };
 </script>
