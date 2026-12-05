@@ -1,15 +1,30 @@
 // Bridge in the hut: XIAO ESP32S3 + Wio-SX1262.
-// First version: always awake, receives the sender's packets, sends an ACK and logs signal and losses.
-// Later: RX duty cycle, deep sleep, WAKE + UART to the LTE board (see docs/soen-lora-plan.md).
+// Always awake (on USB for now): receives the sender's packets, sends an ACK and logs signal and losses.
+// When the LTE board raises WAKE, the bridge answers over UART with the latest measurement.
+// Later: listen windows and deep sleep (see docs/soen-lora-plan.md).
 #include "soen_radio.h"
 
 #define HEARTBEAT_MS (10UL * 60UL * 1000UL)
+
+// Link to the LTE board (S3). Each signal has a 1 kOhm series resistor, GND is shared.
+#define PIN_WAKE 2           // D1, input. Must be D0-D5 (RTC GPIO) so it can wake from deep sleep later
+#define PIN_LINK_TX 5        // D4, to the S3's RX
+#define PIN_LINK_RX 6        // D5, from the S3's TX (not used yet)
+#define LINK_BAUD 115200
+#define MAX_DATA_AGE_S (90UL * 60UL)  // Older measurements are not passed on (NODATA instead)
+
+// Reply line, NMEA style with an XOR checksum of the characters between '$' and '*':
+//   $SOEN,1,<counter>,<age s>,<temp 1/100 C, empty = sensor error>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>*HH
+//   $SOEN,1,NODATA*HH   (no measurement yet, or older than MAX_DATA_AGE_S)
 
 SX1262 radio = new Module(PIN_LORA_NSS, PIN_LORA_DIO1, PIN_LORA_RESET, PIN_LORA_BUSY, SPI);
 
 static bool haveLast = false;
 static uint16_t lastCounter = 0;
 static uint32_t lastRxMs = 0;
+static SoenData lastData;       // The latest new measurement, passed on to the LTE board
+static int16_t lastRssi = 0;
+static int8_t lastSnrQ = 0;
 static uint32_t statReceived = 0, statLost = 0, statDup = 0, statCrc = 0, statForeign = 0;
 
 static void startRx() {
@@ -73,7 +88,9 @@ static void handlePacket() {
     startRx();
 
     const char *note = "";
-    if (haveLast && pkt.counter == lastCounter) {
+    // A resend repeats the counter with attempt > 0. The same counter on a first try means the sender
+    // restarted and counts from 1 again
+    if (haveLast && pkt.counter == lastCounter && pkt.attempt > 0) {
         statDup++;
         note = " (resend: our last ACK was lost)";
     } else {
@@ -88,6 +105,9 @@ static void handlePacket() {
         haveLast = true;
         lastCounter = pkt.counter;
         lastRxMs = millis();
+        lastData = pkt;
+        lastRssi = ack.rssiDbm;
+        lastSnrQ = ack.snrQuarterDb;
     }
 
     if (pkt.tempCenti == SOEN_TEMP_NONE)
@@ -98,6 +118,27 @@ static void handlePacket() {
                   pkt.batteryMv, pkt.attempt, pkt.txPowerDbm, rssi, snr, ferr,
                   st == RADIOLIB_ERR_NONE ? "ACK sent" : "ACK FAILED", note);
     printStats();
+}
+
+// Answer the LTE board with the latest measurement
+static void sendToLink() {
+    char body[96];
+    uint32_t ageS = haveLast ? (millis() - lastRxMs) / 1000UL : 0;
+    if (!haveLast || ageS > MAX_DATA_AGE_S) {
+        snprintf(body, sizeof(body), "SOEN,1,NODATA");
+    } else {
+        char temp[8] = "";
+        if (lastData.tempCenti != SOEN_TEMP_NONE) snprintf(temp, sizeof(temp), "%d", lastData.tempCenti);
+        snprintf(body, sizeof(body), "SOEN,1,%u,%lu,%s,%u,%d,%d", lastData.counter, (unsigned long)ageS, temp,
+                 lastData.batteryMv, lastRssi, lastSnrQ);
+    }
+    uint8_t sum = 0;
+    for (const char *c = body; *c; c++) sum ^= (uint8_t)*c;
+    char line[112];
+    snprintf(line, sizeof(line), "$%s*%02X\r\n", body, sum);
+    Serial1.print(line);
+    Serial1.flush();
+    Serial.printf("WAKE: sent %s", line);
 }
 
 void setup() {
@@ -113,6 +154,8 @@ void setup() {
             delay(5000);
         }
     }
+    pinMode(PIN_WAKE, INPUT_PULLDOWN);  // Low while the S3 sleeps and leaves the line floating
+    Serial1.begin(LINK_BAUD, SERIAL_8N1, PIN_LINK_RX, PIN_LINK_TX);
     startRx();
     Serial.println("Listening");
 }
@@ -122,6 +165,12 @@ void loop() {
         soenRadioIrq = false;
         handlePacket();
     }
+    // WAKE going high is a request for the latest measurement
+    static bool wakeWas = false;
+    bool wake = digitalRead(PIN_WAKE);
+    if (wake && !wakeWas) sendToLink();
+    wakeWas = wake;
+
     static uint32_t lastBeat = 0;
     if (millis() - lastBeat >= HEARTBEAT_MS) {
         lastBeat = millis();

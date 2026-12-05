@@ -49,7 +49,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 3
+#define FIRMWARE_VERSION 4
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -104,8 +104,22 @@
 
 // ThingSpeak fields (same layout on every board):
 //   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (MAX6675),
-//   field4 battery mV, field5 daily vDrop mV, field6 Bluetooth sensor temp, field7 Bluetooth sensor
-//   battery mV, field8 Bluetooth signal strength (RSSI). A missing or faulty sensor leaves its field out.
+//   field4 battery mV, field5 daily vDrop mV, field6 remote sensor temp, field7 remote sensor
+//   battery mV, field8 remote signal strength (RSSI). A missing or faulty sensor leaves its field out.
+// The remote sensor is the LoRa bridge (lake temperature) or the Bluetooth sensor, see REMOTE_SENSOR_LORA.
+
+// LoRa bridge (lora/SoenLora, env bridge): the board raises WAKE and the bridge answers with one line:
+//   $SOEN,1,<counter>,<age s>,<temp 1/100 C, empty = sensor error>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>*HH
+//   $SOEN,1,NODATA*HH  (nothing heard yet, or older than 90 minutes)
+// HH is the XOR of the characters between '$' and '*'. Each wire has a 1 kOhm series resistor, GND is shared.
+#define REMOTE_SENSOR_LORA 1  // 1: fields 6-8 from the LoRa bridge, 0: from the Bluetooth sensor
+#define BRIDGE_WAKE_PIN 21    // To the bridge's D1
+// UART0 on the header pins marked TX and RX. The log goes over USB, so UART0 is free. The boot ROM
+// prints a few lines on TX at every start; the bridge does not read its RX yet
+#define BRIDGE_TX_PIN 43      // Header "TX", to the bridge's RX (D5)
+#define BRIDGE_RX_PIN 44      // Header "RX", from the bridge's TX (D4)
+#define BRIDGE_BAUD 115200
+#define BRIDGE_REPLY_TIMEOUT_MS 2000  // Room for the bridge to wake from deep sleep later
 
 // Bluetooth temperature sensor (XIAO nRF52840, xiao/XiaoBleSender). It only advertises, so the board
 // scans for BT_SCAN_SEC before each report and uses the advertisement whose name matches.
@@ -164,16 +178,20 @@ String thingspeakUrl;
 String otaBaseUrl;
 String btSensorName;
 
-// Latest reading from the Bluetooth sensor (valid only when found is true)
-struct BtReading {
+// Latest reading from the remote sensor, Bluetooth or LoRa bridge (valid only when found is true)
+struct RemoteReading {
     bool found = false;
     bool tempValid = false;
     float tempC = NAN;
     uint16_t batteryMv = 0;
     uint16_t counter = 0;
     int rssi = 0;
-    bool coded = false;  // Heard on the Coded PHY (long range) rather than 1M
+    bool coded = false;  // Bluetooth: heard on the Coded PHY (long range) rather than 1M
+    float snr = 0;       // LoRa: signal-to-noise ratio as the bridge heard the packet
+    uint32_t ageSec = 0; // LoRa: how long ago the bridge received it
 };
+
+HardwareSerial BridgeSerial(2);  // UART1 is the modem (SerialAT)
 
 
 // Time & quiet-hours helpers
@@ -1081,9 +1099,9 @@ bool configureSSLForOTA() {
 
 // Scan for the Bluetooth sensor. WiFi is never started and Bluetooth only runs during this scan,
 // so no radio needs switching off elsewhere (deep sleep powers both down anyway).
-BtReading scanBtSensor()
+RemoteReading scanBtSensor()
 {
-    BtReading r;
+    RemoteReading r;
     Serial.printf("Bluetooth: scanning %d s for %s\n", BT_SCAN_SEC, btSensorName.c_str());
     NimBLEDevice::init("");
     NimBLEScan *scan = NimBLEDevice::getScan();
@@ -1127,6 +1145,108 @@ BtReading scanBtSensor()
     } else {
         Serial.printf("Bluetooth: no temperature (sensor fault), battery %u mV, RSSI %d dBm, counter %u, %s\n",
                       r.batteryMv, r.rssi, r.counter, r.coded ? "Coded PHY" : "1M");
+    }
+    return r;
+}
+
+// Ask the LoRa bridge for the latest lake measurement: raise WAKE, read one line, lower WAKE.
+// Fields 6-8 then carry the lake temperature, the sender's battery and the LoRa RSSI.
+RemoteReading readLoraBridge()
+{
+    RemoteReading r;
+    BridgeSerial.begin(BRIDGE_BAUD, SERIAL_8N1, BRIDGE_RX_PIN, BRIDGE_TX_PIN);
+    while (BridgeSerial.available()) BridgeSerial.read();
+    pinMode(BRIDGE_WAKE_PIN, OUTPUT);
+    digitalWrite(BRIDGE_WAKE_PIN, HIGH);
+
+    char line[112];
+    size_t n = 0;
+    uint32_t bytes = 0;
+    bool got = false;
+    uint32_t t0 = millis();
+    while (!got && millis() - t0 < BRIDGE_REPLY_TIMEOUT_MS) {
+        while (BridgeSerial.available()) {
+            char c = BridgeSerial.read();
+            bytes++;
+            if (c == '$') n = 0;  // Start of a line; anything before it is noise
+            if (c == '\r' || c == '\n') {
+                if (n > 0 && line[0] == '$') {
+                    line[n] = '\0';
+                    got = true;
+                    break;
+                }
+                n = 0;
+                continue;
+            }
+            if (n < sizeof(line) - 1) line[n++] = c;
+        }
+        delay(1);
+    }
+    uint32_t waitedMs = millis() - t0;
+    digitalWrite(BRIDGE_WAKE_PIN, LOW);
+    pinMode(BRIDGE_WAKE_PIN, INPUT);  // The bridge's pull-down keeps it low, also while this board sleeps
+    BridgeSerial.end();
+
+    if (!got) {
+        // The bridge's TX idles high. With a pull-down, a low reading means the wire is missing or the
+        // bridge has no power
+        pinMode(BRIDGE_RX_PIN, INPUT_PULLDOWN);
+        delay(2);
+        int idle = digitalRead(BRIDGE_RX_PIN);
+        pinMode(BRIDGE_RX_PIN, INPUT);
+        Serial.printf("LoRa bridge: no answer within %d ms (%lu bytes, RX line idles %s), fields 6-8 left out\n",
+                      BRIDGE_REPLY_TIMEOUT_MS, (unsigned long)bytes,
+                      idle ? "high: connected" : "low: wire to the bridge's TX missing, or the bridge is off");
+        return r;
+    }
+    Serial.printf("LoRa bridge: %s (after %lu ms)\n", line, (unsigned long)waitedMs);
+
+    // Checksum: XOR of everything between '$' and '*'
+    char *star = strrchr(line, '*');
+    uint8_t sum = 0;
+    for (char *c = line + 1; star && c < star; c++) sum ^= (uint8_t)*c;
+    if (!star || strlen(star) != 3 || strtoul(star + 1, NULL, 16) != sum) {
+        Serial.println("LoRa bridge: bad checksum, fields 6-8 left out");
+        return r;
+    }
+    *star = '\0';
+
+    // Split on commas, keeping empty fields (an empty temperature means a sensor error at the lake)
+    char *f[10];
+    int nf = 0;
+    for (char *p = line + 1; nf < 10;) {
+        f[nf++] = p;
+        char *comma = strchr(p, ',');
+        if (!comma) break;
+        *comma = '\0';
+        p = comma + 1;
+    }
+    if (nf < 3 || strcmp(f[0], "SOEN") != 0 || strcmp(f[1], "1") != 0) {
+        Serial.println("LoRa bridge: unknown format, fields 6-8 left out");
+        return r;
+    }
+    if (strcmp(f[2], "NODATA") == 0) {
+        Serial.println("LoRa bridge: no fresh measurement from the lake, fields 6-8 left out");
+        return r;
+    }
+    if (nf != 8) {
+        Serial.printf("LoRa bridge: expected 8 fields, got %d, fields 6-8 left out\n", nf);
+        return r;
+    }
+    r.found = true;
+    r.counter = atoi(f[2]);
+    r.ageSec = strtoul(f[3], NULL, 10);
+    r.tempValid = f[4][0] != '\0';
+    r.tempC = r.tempValid ? atoi(f[4]) / 100.0f : NAN;
+    r.batteryMv = atoi(f[5]);
+    r.rssi = atoi(f[6]);
+    r.snr = atoi(f[7]) / 4.0f;
+    if (r.tempValid) {
+        Serial.printf("LoRa: lake %.2f C, battery %u mV, RSSI %d dBm, SNR %.2f dB, #%u, %lu s old\n", r.tempC,
+                      r.batteryMv, r.rssi, r.snr, r.counter, (unsigned long)r.ageSec);
+    } else {
+        Serial.printf("LoRa: no temperature (sensor fault at the lake), battery %u mV, RSSI %d dBm, #%u, %lu s old\n",
+                      r.batteryMv, r.rssi, r.counter, (unsigned long)r.ageSec);
     }
     return r;
 }
@@ -1248,8 +1368,12 @@ void setup()
         esp_deep_sleep_start();
     }
 
-    // Bluetooth before the modem starts, so the two never draw current at the same time
-    BtReading bt = scanBtSensor();
+    // Remote sensor before the modem starts, so Bluetooth and the modem never draw current at the same time
+#if REMOTE_SENSOR_LORA
+    RemoteReading bt = readLoraBridge();
+#else
+    RemoteReading bt = scanBtSensor();
+#endif
 
     // Check if this is a cold start from USB power
     if (isColdStart()) {
