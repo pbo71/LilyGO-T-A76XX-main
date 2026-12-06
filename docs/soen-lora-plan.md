@@ -238,6 +238,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [x] S3: field6-8 på testkanalen er nu LoRa (temperatur, senderens batteri, RSSI) i stedet for Bluetooth.
   `REMOTE_SENSOR_LORA 0` skifter tilbage. Felterne er omdøbt i ThingSpeak (Lora Temp, Lora Batteri, Lora RSSI),
   og hjemmesiden følger med
+- [x] Hele kæden et døgn (2026-12-05 15:56 til 2026-12-06 11:18): 41 af 41 pakker, ingen huller eller
+  gensendinger. Alle 14 timeuploads havde LoRa-data i field6-8, ca. 8 s efter WAKE, og data var 7-17 min
+  gamle. Ingen NODATA. S3's cyklus er ca. 61,5 min, så uploadtidspunktet flytter sig ca. 1,5 min i timen.
+  Tåge om natten gav dyk i signalet (se Erfaringer), men intet tab
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
 
 ### 4. Langtidstest i haven
@@ -313,6 +317,11 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - Et kabel tæt op ad antennen koster endnu mere: et USB-kabel ved broens antenne gav 13-31 dB tab
   (2026-12-01). Når både RSSI og SNR falder, er det signalet, der svækkes (skygge eller en forstyrret
   antenne). Falder kun SNR ved normal RSSI, er det støj.
+- Tåge og dug dæmper. Natten til 2026-12-06 (tåge, 0 → 4 °C) faldt RSSI fra ca. -80 til -86 … -90 dBm
+  fra kl. 23 til kl. 10, med dyk til -100 dBm og SNR ned til -6,25 dB (ca. 18-24 dB under normalt). Begge
+  faldt sammen, altså dæmpning, nok fugt på antenne, kasse og planter. Selve tågen dæmper næsten intet ved
+  869 MHz. Intet tab, men kun ca. 9 dB margin til SF10's grænse (-15 dB) i det værste dyk. Ved søen med
+  tåge over vandet skal der regnes med det samme.
 - Senderens interval på 30 minutter varierede kun 1792-1801 s over 5 døgn og fra -2,4 til 7,9 °C. Det er
   et godt grundlag for brovinduerne på ±15 s.
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
