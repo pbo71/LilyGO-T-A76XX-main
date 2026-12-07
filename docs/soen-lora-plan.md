@@ -242,6 +242,11 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   gensendinger. Alle 14 timeuploads havde LoRa-data i field6-8, ca. 8 s efter WAKE, og data var 7-17 min
   gamle. Ingen NODATA. S3's cyklus er ca. 61,5 min, så uploadtidspunktet flytter sig ca. 1,5 min i timen.
   Tåge om natten gav dyk i signalet (se Erfaringer), men intet tab
+- [x] Andet døgn (2026-12-06 11:48 til 2026-12-07 17:44): 61 af 61 pakker (102 i træk siden broens genstart),
+  ingen huller, gensendinger eller CRC-fejl. Interval 1787-1799 s. RSSI -73 til -81 dBm i 6-timers gennemsnit
+  (laveste -86), SNR 5-8 dB, ingen tåge og intet dyk. -2,1 til 7,1 °C, batteri 4073-4108 mV. Alle 23
+  timeuploads havde LoRa-data, data 0-1763 s gamle, ingen NODATA. En WAKE i samme sekund som en ny pakke gav
+  den nye værdi (alder 0). WAKE + UART regnes for testet med broen på USB
 - [ ] Watchdog, håndtering af manglende føler, beskyttelse mod lav spænding
 
 ### 4. Langtidstest i haven
