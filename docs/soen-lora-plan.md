@@ -70,7 +70,7 @@ Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
 | Signal | Retning | Broen | S3-boardet | Note |
 |---|---|---|---|---|
-| WAKE | S3 → bro | D1 (GPIO2) | 21 | Høj = spørg efter målingen. Vækker broen fra dyb dvale senere (ext0, derfor D0-D5). Broen har intern pull-down |
+| WAKE | S3 → bro | D1 (GPIO2) | 21 | Høj = spørg efter målingen. Vækker broen fra dyb dvale (ext0, derfor D0-D5). Broen har intern pull-down |
 | Data | bro → S3 | D4 (GPIO5, TX) | RX-benet (GPIO44) | UART 115200 baud |
 | Data | S3 → bro | D5 (GPIO6, RX) | TX-benet (GPIO43) | Bruges ikke endnu |
 | GND | fælles | GND | GND | Hver enhed har sit eget batteri |
@@ -133,6 +133,24 @@ senderen sender hver halve time.
   så broen kan regne præcist tilbage. Det kræver pakkeformat version 2 på både sender og bro.
 - **WAKE fra S3-boardet** midt i en dvale ændrer ikke planen: broen svarer over UART og sover videre til næste
   vindue. Tidspunktet ligger i RTC-hukommelsen.
+
+Sådan blev det i koden (`bridge.cpp`, 2026-12-07):
+
+- Broen sover til 15 s før den forventede pakke og lytter, til pakken kommer, dog højst til 20 s efter.
+  Efter en pakke sover den med det samme. Hvert mistet vindue i træk gør vinduet 15 s bredere i begge ender.
+  Efter 3 mistede vinduer søger den.
+- Søgning: lytter uafbrudt i 31 min (et helt senderinterval). Hører den intet, sover den en time og søger igen,
+  så batteriet ikke tømmes, mens senderen er hjemme til opladning.
+- Intervallet måles på broens eget ur, som i dyb dvale er en RC-oscillator, der går ca. 0,5 % for hurtigt
+  (1804-1808 s for senderens ca. 1796 s). Den første måling erstatter derfor startværdien med det samme, den
+  anden tæller halvt, derefter en fjerdedel. Indtil første måling er vinduet 45 s bredere i begge ender.
+- Kun pakker i første forsøg bruges til tidsmåling. En gensendelse giver data, men flytter ikke ankeret,
+  medmindre broen ikke har noget bedre. Pakkeformat version 2 ("ms siden opvågning") er derfor ikke nødvendig.
+- WAKE (ext0 på D1): broen svarer først og logger bagefter. Før dyb dvale venter den, til S3-boardet har sænket
+  WAKE, ellers ville ext0 vække den med det samme.
+- Envs: `bridge` (altid vågen på USB, planen logges kun), `bridge-sleep-test` (dyb dvale, vågen i vinduerne,
+  venter 3 s efter hver opvågning, så loggeren kan nå at åbne porten) og `bridge-sleep` (felt, let dvale også
+  i vinduerne, ikke testet).
 
 At lytte er det dyreste, broen gør (radioen ca. 5 mA mod næsten ingenting i dyb dvale). Lyttede den hele
 tiden, ville en 18650 være tom på ca. 3 uger. Det er bredden på vinduerne, der afgør, om batteriet holder
@@ -273,7 +291,15 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   91-96 dB). Søen: 99 m er ca. 71 dB, plus træer 10-20 dB og en trævæg 3-6 dB (i alt ca. 84-97 dB). Det er
   altså omtrent det samme, og det giver ca. 30-40 dB margin ved 22 dBm. Kør `sender-margin` de første dage ved
   søen for at få det målt.
-- [ ] Broen med faste lyttevinduer og dyb dvale (timer + WAKE), genfangst efter tabt synkronisering. Mål strømmen
+- [x] Broen med faste lyttevinduer og dyb dvale (timer + WAKE), `bridge-sleep-test` på USB, 2026-12-07 19:44
+  til 2026-12-08 15:41: 40 vinduer, 40 ramt, 41 pakker, 0 tabt, ingen søgninger efter den første. Pakkerne kom
+  -6,2 til +7,0 s fra det forventede (vinduet er -15/+20 s), så vinduet skal ikke gøres smallere. Lært interval
+  1804-1808 s. Broen er vågen ca. 17 s pr. vindue (heraf 3 s til loggen). Alle 13 uploads havde LoRa-data, og
+  broen svarer 20 ms efter, at WAKE har vækket den. Den første version fangede sit første vindue +19,5 s inde,
+  fordi broens ur går for hurtigt i dyb dvale. Derfor lærer den nu intervallet hurtigere og starter bredere
+- [ ] Spændingsdeler på broen (2 x 1 MOhm fra BAT+ til D0, 100 nF), 18650 på BAT-pladerne
+- [ ] `bridge-sleep` (let dvale i vinduerne) uden USB, og mål strømmen. Genfangst efter tabt synkronisering
+  (sluk senderen en time) er heller ikke testet endnu
 
 ### 5. Søen
 - [ ] Kasse printet i ASA eller PETG, pakning i låget, drænhul, silicagel
@@ -312,6 +338,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-12-04 | Ugetesten stoppet efter 5 døgn uden et eneste tab. Det er nok til at gå videre |
 | 2026-12-05 | Testkanalens field6-8 viser LoRa i stedet for Bluetooth. Bluetooth-modulet bruges ikke længere |
 | 2026-12-05 | Broen svarer S3-boardet med en tekstlinje i NMEA-stil med checksum, 115200 baud, når WAKE går høj |
+| 2026-12-08 | Broens vinduer og dyb dvale virker. Vinduet forbliver -15/+20 s. Næste skridt: batteri, spændingsdeler og strømmåling |
 
 ## Erfaringer
 
@@ -327,6 +354,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   faldt sammen, altså dæmpning, nok fugt på antenne, kasse og planter. Selve tågen dæmper næsten intet ved
   869 MHz. Intet tab, men kun ca. 9 dB margin til SF10's grænse (-15 dB) i det værste dyk. Ved søen med
   tåge over vandet skal der regnes med det samme.
+- ESP32-S3's ur i dyb dvale (RC-oscillator) går ca. 0,5-1 % forkert og flytter sig lidt med temperaturen. Mål
+  tider på samme ur, som man sover på, så fejlen går ud. Første forsøg ramte vinduet med kun 0,5 s til overs.
+- USB-loggen på en enhed i dyb dvale mister linjer: porten forsvinder ved hver dvale, og Windows når ikke altid
+  at åbne den igen. Tæl i enheden selv (RTC-hukommelse) og skriv tællerne i hver logblok.
 - Senderens interval på 30 minutter varierede kun 1792-1801 s over 5 døgn og fra -2,4 til 7,9 °C. Det er
   et godt grundlag for brovinduerne på ±15 s.
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
