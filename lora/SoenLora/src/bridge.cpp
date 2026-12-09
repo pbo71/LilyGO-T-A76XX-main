@@ -31,6 +31,8 @@
 #define PIN_LINK_TX 5        // D4, to the S3's RX
 #define PIN_LINK_RX 6        // D5, from the S3's TX (not used yet)
 #define LINK_BAUD 115200
+#define PIN_BAT_ADC 1        // D0, 2 x 1 MOhm from BAT+, 100 nF to GND (as on the sender)
+#define BAT_DIVIDER 2.0f
 #define MAX_DATA_AGE_S (90UL * 60UL)  // Older measurements are not passed on (NODATA instead)
 
 // Reply line, NMEA style with an XOR checksum of the characters between '$' and '*':
@@ -108,17 +110,24 @@ static void printStats() {
                   (unsigned long)statCrc, (unsigned long)statForeign);
 }
 
+static uint16_t readBatteryMv() {
+    uint32_t sum = 0;
+    for (int i = 0; i < 16; i++) sum += analogReadMilliVolts(PIN_BAT_ADC);
+    return (uint16_t)(sum / 16.0f * BAT_DIVIDER + 0.5f);
+}
+
 static void printSchedule() {
     if (synced)
         Serial.printf("  schedule: next packet in %ld s (window -%ld/+%ld s), interval %.1f s, missed %u. "
-                      "Windows %lu, hit %lu, searches %lu, WAKE %lu\n",
+                      "Windows %lu, hit %lu, searches %lu, WAKE %lu",
                       (long)((expectedMs() - nowMs()) / 1000), (long)(windowBeforeMs() / 1000),
                       (long)(windowAfterMs() / 1000), intervalMs / 1000.0f, missed, (unsigned long)statWindows,
                       (unsigned long)statWindowHits, (unsigned long)statSearches, (unsigned long)statWakes);
     else
-        Serial.printf("  schedule: not synced. Windows %lu, hit %lu, searches %lu, WAKE %lu\n",
+        Serial.printf("  schedule: not synced. Windows %lu, hit %lu, searches %lu, WAKE %lu",
                       (unsigned long)statWindows, (unsigned long)statWindowHits, (unsigned long)statSearches,
                       (unsigned long)statWakes);
+    Serial.printf(", battery %u mV\n", readBatteryMv());
 }
 
 // A window passed without a packet
