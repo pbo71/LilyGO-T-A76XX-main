@@ -66,6 +66,10 @@ Forslag: spændingsdeler til D0 (GPIO1, ADC1), DS18B20 på D1 (GPIO2).
 
 ![Ledningsdiagram for senderen](images/soen-sender-wiring.svg)
 
+### Ledninger på broen
+
+![Ledningsdiagram for broen med batteri, spændingsdeler og forbindelse til S3-boardet](images/soen-bridge-wiring.svg)
+
 ### Forbindelse bro ↔ S3-board
 
 | Signal | Retning | Broen | S3-boardet | Note |
