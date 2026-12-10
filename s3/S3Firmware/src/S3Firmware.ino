@@ -49,7 +49,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 4
+#define FIRMWARE_VERSION 5
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -104,13 +104,17 @@
 
 // ThingSpeak fields (same layout on every board):
 //   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (MAX6675),
-//   field4 battery mV, field5 daily vDrop mV, field6 remote sensor temp, field7 remote sensor
-//   battery mV, field8 remote signal strength (RSSI). A missing or faulty sensor leaves its field out.
+//   field4 battery mV, field5 daily vDrop mV (with the LoRa bridge: the bridge's own battery mV instead),
+//   field6 remote sensor temp, field7 remote sensor battery mV, field8 remote signal strength (RSSI).
+//   A missing or faulty sensor leaves its field out.
 // The remote sensor is the LoRa bridge (lake temperature) or the Bluetooth sensor, see REMOTE_SENSOR_LORA.
 
 // LoRa bridge (lora/SoenLora, env bridge): the board raises WAKE and the bridge answers with one line:
 //   $SOEN,1,<counter>,<age s>,<temp 1/100 C, empty = sensor error>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>*HH
 //   $SOEN,1,NODATA*HH  (nothing heard yet, or older than 90 minutes)
+// Format 2 (bridge with its own battery divider) adds the bridge's battery mV as the last field:
+//   $SOEN,2,<counter>,<age s>,<temp>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>,<bridge battery mV>*HH
+//   $SOEN,2,NODATA,<bridge battery mV>*HH
 // HH is the XOR of the characters between '$' and '*'. Each wire has a 1 kOhm series resistor, GND is shared.
 #define REMOTE_SENSOR_LORA 1  // 1: fields 6-8 from the LoRa bridge, 0: from the Bluetooth sensor
 #define BRIDGE_WAKE_PIN 21    // To the bridge's D1
@@ -189,6 +193,7 @@ struct RemoteReading {
     bool coded = false;  // Bluetooth: heard on the Coded PHY (long range) rather than 1M
     float snr = 0;       // LoRa: signal-to-noise ratio as the bridge heard the packet
     uint32_t ageSec = 0; // LoRa: how long ago the bridge received it
+    uint16_t bridgeMv = 0; // LoRa: the bridge's own battery (format 2), also with NODATA. 0 = unknown
 };
 
 HardwareSerial BridgeSerial(2);  // UART1 is the modem (SerialAT)
@@ -1221,17 +1226,27 @@ RemoteReading readLoraBridge()
         *comma = '\0';
         p = comma + 1;
     }
-    if (nf < 3 || strcmp(f[0], "SOEN") != 0 || strcmp(f[1], "1") != 0) {
+    int format = nf >= 2 ? atoi(f[1]) : 0;
+    if (nf < 3 || strcmp(f[0], "SOEN") != 0 || (format != 1 && format != 2)) {
         Serial.println("LoRa bridge: unknown format, fields 6-8 left out");
         return r;
     }
     if (strcmp(f[2], "NODATA") == 0) {
+        if (format == 2 && nf == 4) {
+            r.bridgeMv = atoi(f[3]);
+            Serial.printf("LoRa bridge: battery %u mV\n", r.bridgeMv);
+        }
         Serial.println("LoRa bridge: no fresh measurement from the lake, fields 6-8 left out");
         return r;
     }
-    if (nf != 8) {
-        Serial.printf("LoRa bridge: expected 8 fields, got %d, fields 6-8 left out\n", nf);
+    int expected = format == 2 ? 9 : 8;
+    if (nf != expected) {
+        Serial.printf("LoRa bridge: expected %d fields, got %d, fields 6-8 left out\n", expected, nf);
         return r;
+    }
+    if (format == 2) {
+        r.bridgeMv = atoi(f[8]);
+        Serial.printf("LoRa bridge: battery %u mV\n", r.bridgeMv);
     }
     r.found = true;
     r.counter = atoi(f[2]);
@@ -1750,9 +1765,16 @@ void setup()
         if (used < MAX_URL_LENGTH) {
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field4=%u", battery_voltage);
         }
+#if REMOTE_SENSOR_LORA
+        // field5 carries the bridge's battery instead of vDrop
+        if (bt.bridgeMv > 0 && used < MAX_URL_LENGTH) {
+            used += snprintf(str + used, MAX_URL_LENGTH - used, "&field5=%u", bt.bridgeMv);
+        }
+#else
         if (vdrop_ready && used < MAX_URL_LENGTH) {
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field5=%ld", (long)vdrop_mv);
         }
+#endif
         if (bt.found && bt.tempValid && used < MAX_URL_LENGTH) {
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field6=%.1f", bt.tempC);
         }

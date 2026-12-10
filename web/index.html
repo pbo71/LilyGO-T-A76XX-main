@@ -30,7 +30,8 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
-// Test board (S3 board; fields 6-8 come from the LoRa bridge since S3 v4, from the Bluetooth sensor before)
+// Test board (S3 board; fields 6-8 come from the LoRa bridge since S3 v4, from the Bluetooth sensor before.
+// field5 is the bridge's battery since S3 v5, the daily vDrop in mV before: min hides those old values)
 const PAGE = {
   channel: 2695386,
   fields: {
@@ -39,12 +40,12 @@ const PAGE = {
     field6: { name: 'LoRa temperatur', unit: '°C', digits: 1 },
     field4: { name: 'Batteri', unit: 'V', digits: 2, scale: 0.001 },
     field7: { name: 'LoRa batteri', unit: 'V', digits: 2, scale: 0.001 },
-    field5: { name: 'Batterifald pr. døgn', unit: 'mV', digits: 0, daily: true },
+    field5: { name: 'Bro batteri', unit: 'V', digits: 2, scale: 0.001, min: 2000 },
     field8: { name: 'LoRa signal', unit: 'dBm', digits: 0 },
   },
   charts: [
     { title: 'Temperatur', fields: ['field3', 'field6', 'field2'], unit: '°C' },
-    { title: 'Batteri', fields: ['field4', 'field7'], unit: 'V', minSpan: 0.1 },
+    { title: 'Batteri', fields: ['field4', 'field7', 'field5'], unit: 'V', minSpan: 0.1 },
     { title: 'LoRa-signal', fields: ['field8'], unit: 'dBm' },
   ],
 };

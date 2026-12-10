@@ -106,6 +106,15 @@ HH er XOR af tegnene mellem `$` og `*`, som i NMEA. Eksempel: `$SOEN,1,291,38,-2
 og RSSI i field6-8. Ved intet svar, forkert checksum eller NODATA udelades felterne. Svarer broen ikke, logger
 S3-boardet, om RX-ledningen hviler høj (forbundet) eller lav (ledning mangler eller broen er slukket).
 
+Format 2 (2026-12-10, broen med spændingsdeler og S3 v5): broens egen batterispænding står sidst, også ved
+NODATA. S3 v5 læser både format 1 og 2 og lægger broens spænding i field5 i stedet for vDrop (kun på
+S3-boardet; saunaboardet har sin egen sketch):
+
+```
+$SOEN,2,<tæller>,<alder s>,<temp>,<batteri mV>,<RSSI dBm>,<SNR 1/4 dB>,<broens batteri mV>*HH
+$SOEN,2,NODATA,<broens batteri mV>*HH
+```
+
 Radioindstillinger i første version (`lora/SoenLora/include/soen_radio.h`): 869,5 MHz, SF10, 125 kHz,
 CR 4/5, sync word 0x12, 22 dBm. Ca. 0,3 s pr. pakke, SNR-grænse ca. -15 dB. Kan ændres efter testene, men
 skal altid være ens på sender og bro.
@@ -309,6 +318,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   alle 17 uploads havde friske LoRa-data, RSSI -77 til -85 dBm. Cellen faldt fra 4,185 V (under opladning) til
   4,16-4,17 V. Overslag for testudgaven: ca. 10-12 mAh/døgn (ca. 15 s vågen pr. vindue ved fuld CPU), altså
   over de 2-4 mAh/døgn i Strøm. Ikke målt
+- [x] Broens batteri på hjemmesiden (2026-12-10): broen sender format 2, S3 v5 lægger spændingen i field5
+  ("Bro Batteri" på ThingSpeak), og testsiden viser den i stedet for vDrop. Gamle vDrop-værdier under 2000
+  mV vises ikke. Første upload kl. 17:01 (entry 606): 4090 mV, mens multimeteret om formiddagen viste
+  4,16-4,17 V. Broen måler altså 1-2 % lavt. Faktoren kan rettes til ca. 2,03, hvis det holder
 - [ ] `bridge-sleep` (let dvale i vinduerne) uden USB, og mål strømmen. Genfangst efter tabt synkronisering
   (sluk senderen en time) er heller ikke testet endnu
 
@@ -351,6 +364,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-12-05 | Broen svarer S3-boardet med en tekstlinje i NMEA-stil med checksum, 115200 baud, når WAKE går høj |
 | 2026-12-08 | Broens vinduer og dyb dvale virker. Vinduet forbliver -15/+20 s. Næste skridt: batteri, spændingsdeler og strømmåling |
 | 2026-12-10 | Broen kører på sin 18650 med spændingsdeler. Næste skridt: `bridge-sleep` (let dvale i vinduerne) og strømmåling |
+| 2026-12-10 | Testkanalens field5 viser broens batteri i stedet for vDrop. Linjen til S3 får broens spænding som format 2 |
 
 ## Erfaringer
 

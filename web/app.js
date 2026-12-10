@@ -4,6 +4,7 @@
 //            digits, optional scale, and daily: true for values sent once a day
 //            optional zones: [{ below, color }, ...] colours the value and its chart line,
 //            optional gauge: { min, max } shows the card as a dial with the zones
+//            optional min: raw values below it are ignored (old values in a field that changed meaning)
 //   charts:  title, fields and unit of each chart, optional minSpan (smallest y axis span)
 const { channel: CHANNEL, fields: FIELDS, charts: CHARTS } = PAGE;
 const TZ = 'Europe/Copenhagen';
@@ -12,6 +13,7 @@ const charts = [];
 let names = {};
 
 function label(f) { return (names && names[f]) || FIELDS[f].name; }
+function valid(f, v) { return v !== null && v !== undefined && !(v < FIELDS[f].min); }
 function value(f, v) { return v * (FIELDS[f].scale || 1); }
 function fmt(f, v) {
   return value(f, v).toLocaleString('da-DK', { minimumFractionDigits: FIELDS[f].digits, maximumFractionDigits: FIELDS[f].digits });
@@ -78,7 +80,7 @@ function renderCards(latest) {
   const newest = Math.max(...Object.values(latest).filter(Boolean).map(l => l.t));
   for (const f of Object.keys(FIELDS)) {
     const l = latest[f];
-    if (!l) continue;
+    if (!l || !valid(f, l.v)) continue;
     const card = document.createElement('div');
     const stale = isStale(f, l.t, newest);
     card.className = stale ? 'card stale' : 'card';
@@ -163,7 +165,7 @@ function renderCharts(rows, range) {
   for (const def of CHARTS) {
     const datasets = def.fields.map((f, i) => ({
       label: label(f),
-      data: rows.filter(r => r[f] !== null).map(r => ({ x: r.t, y: value(f, r[f]) })),
+      data: rows.filter(r => valid(f, r[f])).map(r => ({ x: r.t, y: value(f, r[f]) })),
       borderColor: colors[i], backgroundColor: colors[i],
       borderWidth: 2, pointRadius: rows.length > 200 ? 0 : 2, tension: 0,  // Straight lines: only measured values
       segment: gapSegment,

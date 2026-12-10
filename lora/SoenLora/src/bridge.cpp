@@ -35,9 +35,10 @@
 #define BAT_DIVIDER 2.0f
 #define MAX_DATA_AGE_S (90UL * 60UL)  // Older measurements are not passed on (NODATA instead)
 
-// Reply line, NMEA style with an XOR checksum of the characters between '$' and '*':
-//   $SOEN,1,<counter>,<age s>,<temp 1/100 C, empty = sensor error>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>*HH
-//   $SOEN,1,NODATA*HH   (no measurement yet, or older than MAX_DATA_AGE_S)
+// Reply line, NMEA style with an XOR checksum of the characters between '$' and '*'. Format 2 adds the
+// bridge's own battery as the last field (format 1 had none; S3 firmware v5 and later reads both):
+//   $SOEN,2,<counter>,<age s>,<temp 1/100 C, empty = sensor error>,<battery mV>,<RSSI dBm>,<SNR 1/4 dB>,<bridge mV>*HH
+//   $SOEN,2,NODATA,<bridge mV>*HH   (no measurement yet, or older than MAX_DATA_AGE_S)
 
 // Listen windows. The sender wakes every 30 min on its own RC clock: 1787-1803 s measured, and predicting the
 // next packet from the previous one plus a smoothed interval was within +-4 s in 99 % of 350 cases.
@@ -273,13 +274,14 @@ static bool handlePacket(int64_t rxMs) {
 static void sendToLink() {
     char body[96];
     uint32_t ageS = haveLast ? (uint32_t)((nowMs() - lastRxMs) / 1000) : 0;
+    uint16_t bridgeMv = readBatteryMv();
     if (!haveLast || ageS > MAX_DATA_AGE_S) {
-        snprintf(body, sizeof(body), "SOEN,1,NODATA");
+        snprintf(body, sizeof(body), "SOEN,2,NODATA,%u", bridgeMv);
     } else {
         char temp[8] = "";
         if (lastData.tempCenti != SOEN_TEMP_NONE) snprintf(temp, sizeof(temp), "%d", lastData.tempCenti);
-        snprintf(body, sizeof(body), "SOEN,1,%u,%lu,%s,%u,%d,%d", lastData.counter, (unsigned long)ageS, temp,
-                 lastData.batteryMv, lastRssi, lastSnrQ);
+        snprintf(body, sizeof(body), "SOEN,2,%u,%lu,%s,%u,%d,%d,%u", lastData.counter, (unsigned long)ageS, temp,
+                 lastData.batteryMv, lastRssi, lastSnrQ, bridgeMv);
     }
     uint8_t sum = 0;
     for (const char *c = body; *c; c++) sum ^= (uint8_t)*c;
