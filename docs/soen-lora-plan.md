@@ -301,7 +301,14 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   1804-1808 s. Broen er vågen ca. 17 s pr. vindue (heraf 3 s til loggen). Alle 13 uploads havde LoRa-data, og
   broen svarer 20 ms efter, at WAKE har vækket den. Den første version fangede sit første vindue +19,5 s inde,
   fordi broens ur går for hurtigt i dyb dvale. Derfor lærer den nu intervallet hurtigere og starter bredere
-- [ ] Spændingsdeler på broen (2 x 1 MOhm fra BAT+ til D0, 100 nF), 18650 på BAT-pladerne
+- [x] Spændingsdeler på broen (2 x 1 MOhm fra BAT+ til D0, 100 nF), 18650 på BAT-pladerne (2026-12-09, se
+  ledningsdiagrammet). Broen skriver spændingen i loggen. Første måling 4137 mV mod 4,185 V på multimeteret
+  under opladning (1,1 % lavt), faktoren 2,0 beholdes indtil videre. Broen kørte allerede på cellen, mens den
+  blev loddet og sat til, og beholdt sin rytme
+- [x] Broen på cellen alene (`bridge-sleep-test`, uden USB) i et døgn, 2026-12-09 16:45 til 2026-12-10 16:00:
+  alle 17 uploads havde friske LoRa-data, RSSI -77 til -85 dBm. Cellen faldt fra 4,185 V (under opladning) til
+  4,16-4,17 V. Overslag for testudgaven: ca. 10-12 mAh/døgn (ca. 15 s vågen pr. vindue ved fuld CPU), altså
+  over de 2-4 mAh/døgn i Strøm. Ikke målt
 - [ ] `bridge-sleep` (let dvale i vinduerne) uden USB, og mål strømmen. Genfangst efter tabt synkronisering
   (sluk senderen en time) er heller ikke testet endnu
 
@@ -343,6 +350,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-12-05 | Testkanalens field6-8 viser LoRa i stedet for Bluetooth. Bluetooth-modulet bruges ikke længere |
 | 2026-12-05 | Broen svarer S3-boardet med en tekstlinje i NMEA-stil med checksum, 115200 baud, når WAKE går høj |
 | 2026-12-08 | Broens vinduer og dyb dvale virker. Vinduet forbliver -15/+20 s. Næste skridt: batteri, spændingsdeler og strømmåling |
+| 2026-12-10 | Broen kører på sin 18650 med spændingsdeler. Næste skridt: `bridge-sleep` (let dvale i vinduerne) og strømmåling |
 
 ## Erfaringer
 
@@ -364,6 +372,9 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   at åbne den igen. Tæl i enheden selv (RTC-hukommelse) og skriv tællerne i hver logblok.
 - Senderens interval på 30 minutter varierede kun 1792-1801 s over 5 døgn og fra -2,4 til 7,9 °C. Det er
   et godt grundlag for brovinduerne på ±15 s.
+- Når begge boards mister uploads på samme tid, er fejlen udenfor. Natten til 2026-12-10 kom der intet fra
+  S3-boardet fra kl. 22:24 til 05:58, og saunaboardet (andet modem, ca. 200 km væk) havde samme hul fra kl.
+  22:15 til 05:56. Begge kom selv i gang igen, og broen havde frisk LoRa-data i det første upload efter hullet.
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
 - Meshtastic: de to kit hørte ikke hinanden, fordi det ene havde forkert region, og de stod på hver sit
   preset (Medium og Long). Region og modem-preset skal være ens på begge. Det samme gælder vores egen
