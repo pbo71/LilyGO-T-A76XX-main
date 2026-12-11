@@ -321,7 +321,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [x] Broens batteri på hjemmesiden (2026-12-10): broen sender format 2, S3 v5 lægger spændingen i field5
   ("Bro Batteri" på ThingSpeak), og testsiden viser den i stedet for vDrop. Gamle vDrop-værdier under 2000
   mV vises ikke. Første upload kl. 17:01 (entry 606): 4090 mV, mens multimeteret om formiddagen viste
-  4,16-4,17 V. Broen måler altså 1-2 % lavt. Faktoren kan rettes til ca. 2,03, hvis det holder
+  4,16-4,17 V. Broen måler altså 1-2 % lavt. 2026-12-11: 4072 mV mod 4,15 V på multimeteret (1,9 % lavt), så
+  broens faktor er sat til 2,038. Senderen passede med 2,0, så det er forskel mellem de to XIAO'er
+- [x] Kæden på batteri med S3 v5 i et døgn (2026-12-10 17:01 til 2026-12-11 15:12): alle 17 uploads havde
+  broens spænding og friske LoRa-data, RSSI -74 til -88 dBm. Broens celle faldt ca. 15 mV (4090 til 4072 mV)
 - [ ] `bridge-sleep` (let dvale i vinduerne) uden USB, og mål strømmen. Genfangst efter tabt synkronisering
   (sluk senderen en time) er heller ikke testet endnu
 
@@ -386,9 +389,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   at åbne den igen. Tæl i enheden selv (RTC-hukommelse) og skriv tællerne i hver logblok.
 - Senderens interval på 30 minutter varierede kun 1792-1801 s over 5 døgn og fra -2,4 til 7,9 °C. Det er
   et godt grundlag for brovinduerne på ±15 s.
-- Når begge boards mister uploads på samme tid, er fejlen udenfor. Natten til 2026-12-10 kom der intet fra
-  S3-boardet fra kl. 22:24 til 05:58, og saunaboardet (andet modem, ca. 200 km væk) havde samme hul fra kl.
-  22:15 til 05:56. Begge kom selv i gang igen, og broen havde frisk LoRa-data i det første upload efter hullet.
+- Hullet i uploads fra ca. kl. 22:30 til 06:00 er natpausen, ikke en fejl: S3-boardet og saunaboardet sender
+  kun mellem kl. 06 og 23 (`ACTIVE_START_HOUR`/`ACTIVE_END_HOUR`). Broen passer sine vinduer hele natten, og
+  det første upload om morgenen har frisk LoRa-data. (Natten til 2026-12-10 blev hullet først fejlagtigt
+  tolket som et udfald hos operatøren, fordi begge boards havde det samtidig.)
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
 - Meshtastic: de to kit hørte ikke hinanden, fordi det ene havde forkert region, og de stod på hver sit
   preset (Medium og Long). Region og modem-preset skal være ens på begge. Det samme gælder vores egen

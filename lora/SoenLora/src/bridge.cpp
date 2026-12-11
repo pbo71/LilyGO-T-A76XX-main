@@ -32,7 +32,7 @@
 #define PIN_LINK_RX 6        // D5, from the S3's TX (not used yet)
 #define LINK_BAUD 115200
 #define PIN_BAT_ADC 1        // D0, 2 x 1 MOhm from BAT+, 100 nF to GND (as on the sender)
-#define BAT_DIVIDER 2.0f
+#define BAT_DIVIDER 2.038f    // Calibrated 2026-12-11: read 4072 mV with 4.15 V on a multimeter (2.0 read ~1.9 % low)
 #define MAX_DATA_AGE_S (90UL * 60UL)  // Older measurements are not passed on (NODATA instead)
 
 // Reply line, NMEA style with an XOR checksum of the characters between '$' and '*'. Format 2 adds the
