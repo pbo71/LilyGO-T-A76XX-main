@@ -49,7 +49,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 5
+#define FIRMWARE_VERSION 6
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -103,7 +103,7 @@
 #define VDROP_MAX_AGE_SEC (36 * 3600)  // An older reference (device was off) starts a new period
 
 // ThingSpeak fields (same layout on every board):
-//   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (MAX6675),
+//   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (DS18B20),
 //   field4 battery mV, field5 daily vDrop mV (with the LoRa bridge: the bridge's own battery mV instead),
 //   field6 remote sensor temp, field7 remote sensor battery mV, field8 remote signal strength (RSSI).
 //   A missing or faulty sensor leaves its field out.
@@ -137,17 +137,14 @@
 
 // DS18B20 outdoor sensor on GPIO16 (needs a 4.7k pull-up to 3.3V). Optional: if none answers, field2 is left out
 // The sensor pins are camera pins on the pin header; free as long as no camera is fitted
-#define DS18B20_PIN 16
+#define DS18B20_OUTDOOR_PIN 16
 
-// MAX6675 thermocouple for the indoor (sauna / hut) temperature (bit-banged, so any free pins work)
-// All on the header row with V_BAT at pin 1 and 3V3 at pin 16 (VCC pin 16, GND pin 15). The silkscreen
-// (pin 2 MISO, 3 SCK, 4 MOSI) matches LilyGO's code (MISO 13, SCK 12, MOSI 11), not the online schematic.
-#define MAX6675_SCK_PIN GPIO_NUM_13  // pin 2, silkscreen MISO
-#define MAX6675_SO_PIN GPIO_NUM_12   // pin 3, silkscreen SCK
-#define MAX6675_CS_PIN GPIO_NUM_11   // pin 4, silkscreen MOSI
-#define MAX6675_DEBUG 0  // Set 1 to print the raw MAX6675 word every cycle (wiring debug)
-#define MAX6675_MAX_PLAUSIBLE_C 150.0  // Readings above this are treated as wiring noise
-#define MAX6675_MAX_DIFF_C 2.0         // Two reads 250 ms apart must agree within this
+// DS18B20 indoor sensor (sauna / hut) on its own pin, so the two sensors never need addresses.
+// Header row with V_BAT at pin 1 and 3V3 at pin 16: DATA on pin 3 (GPIO12), VDD pin 16, GND pin 15,
+// 4.7k pull-up from DATA to 3V3. Replaced the MAX6675 thermocouple in version 6
+#define DS18B20_INDOOR_PIN 12
+#define DS18B20_OUTDOOR_MAX_C 85.0f   // Outdoors 85 C can only be the power-on value
+#define DS18B20_INDOOR_MAX_C 125.0f   // The sensor's limit; a sauna can pass 85 C
 
 #ifdef DUMP_AT_COMMANDS // if enabled it requires the streamDebugger lib
 #include <StreamDebugger.h>
@@ -338,99 +335,27 @@ void sleepWithoutModem(uint32_t sec)
     esp_deep_sleep_start();
 }
 
-void initThermocouplePins()
+// One DS18B20 on its own pin. NAN when no sensor answers or the value is invalid.
+// label names the sensor in the log; readings above maxC are rejected
+float readDs18b20Celsius(uint8_t pin, const char *label, float maxC)
 {
-    // CS high starts a conversion; it takes ~220 ms, so do this early in setup()
-    pinMode(MAX6675_CS_PIN, OUTPUT);
-    digitalWrite(MAX6675_CS_PIN, HIGH);
-    pinMode(MAX6675_SCK_PIN, OUTPUT);
-    // Pull-up: a loose SO wire then reads 0xFFFF instead of floating. The MAX6675 drives SO while CS is low.
-    pinMode(MAX6675_SO_PIN, INPUT_PULLUP);
-}
-
-// One raw read of the MAX6675, so wiring faults can be told apart from real readings.
-// Returns NAN on any fault.
-float readThermocoupleOnce()
-{
-    uint16_t raw = 0;
-    digitalWrite(MAX6675_CS_PIN, LOW);
-    delayMicroseconds(10);
-    for (int i = 15; i >= 0; i--) {
-        digitalWrite(MAX6675_SCK_PIN, LOW);
-        delayMicroseconds(10);
-        if (digitalRead(MAX6675_SO_PIN)) {
-            raw |= (1 << i);
-        }
-        digitalWrite(MAX6675_SCK_PIN, HIGH);
-        delayMicroseconds(10);
-    }
-    digitalWrite(MAX6675_CS_PIN, HIGH);
-
-#if MAX6675_DEBUG || defined(MAX6675_TEST_LOOP)
-    Serial.printf("MAX6675 raw: 0x%04X\n", raw);
-#endif
-
-    const char *fault = NULL;
-    if (raw == 0xFFFF) {
-        fault = "SO is always HIGH - SO wire (GPIO12, header pin 3) loose, or no VCC/GND to the module";
-    } else if (raw == 0x0000) {
-        // Also what a powerless module returns; a real 0.00-0.24 C reading is dropped too
-        fault = "SO is always LOW - check the CS (GPIO11, header pin 4) / SCK (GPIO13, header pin 2) wires and GND to the module";
-    } else if (raw & 0x8002) {
-        // Bit 15 and bit 1 are always 0 on a working MAX6675
-        fault = "invalid bits set - loose wire or noise on SO/SCK";
-    } else if (raw & 0x0004) {
-        fault = "thermocouple open - check the probe wires at the screw terminals";
-    }
-
-    if (fault) {
-        Serial.printf("MAX6675 fault: %s\n", fault);
-        return NAN;
-    }
-    return (raw >> 3) * 0.25;
-}
-
-// Two reads that must agree and be plausible: a loose wire gives random values
-// that can pass the bit checks, but rarely the same value twice.
-float readThermocoupleCelsius()
-{
-    float first = readThermocoupleOnce();
-    if (isnan(first)) {
-        return NAN;
-    }
-    delay(250);  // MAX6675 needs up to 220 ms for a new conversion
-    float second = readThermocoupleOnce();
-    if (isnan(second)) {
-        return NAN;
-    }
-
-    if (fabsf(first - second) > MAX6675_MAX_DIFF_C) {
-        Serial.printf("MAX6675 fault: unstable reading (%.2f C vs %.2f C) - loose wire?\n", first, second);
-        return NAN;
-    }
-    float temp = (first + second) / 2;
-    if (temp > MAX6675_MAX_PLAUSIBLE_C) {
-        Serial.printf("MAX6675 fault: %.2f C is above %.0f C - loose wire?\n", temp, MAX6675_MAX_PLAUSIBLE_C);
-        return NAN;
-    }
-    return temp;
-}
-
-// Outdoor temperature from a DS18B20, or NAN when no sensor answers or the value is invalid
-float readOutdoorCelsius()
-{
-    OneWire oneWire(DS18B20_PIN);
+    OneWire oneWire(pin);
     DallasTemperature sensors(&oneWire);
     sensors.begin();
     if (sensors.getDeviceCount() == 0) {
-        Serial.println("DS18B20: no sensor found, outdoor temperature left out");
+        Serial.printf("DS18B20 %s (GPIO%u): no sensor found, left out\n", label, pin);
         return NAN;
     }
     sensors.requestTemperatures();  // Blocks up to 750 ms at 12-bit resolution
     float t = sensors.getTempCByIndex(0);
-    // -127 = lost contact, 85 = power-on value (no conversion done)
-    if (t == DEVICE_DISCONNECTED_C || t == 85.0f || t < -55.0f || t > 85.0f) {
-        Serial.printf("DS18B20 fault: invalid reading %.2f C\n", t);
+    if (t == 85.0f) {
+        // The power-on value: convert once more. Still 85 C is a real reading where maxC allows it
+        sensors.requestTemperatures();
+        t = sensors.getTempCByIndex(0);
+    }
+    // -127 = lost contact
+    if (t == DEVICE_DISCONNECTED_C || t < -55.0f || t > maxC || (t == 85.0f && maxC <= 85.0f)) {
+        Serial.printf("DS18B20 %s fault: invalid reading %.2f C\n", label, t);
         return NAN;
     }
     return t;
@@ -1282,18 +1207,6 @@ void setup()
     setenv("TZ", LOCAL_TIMEZONE, 1);
     tzset();
     printResetAndWakeReason();
-    initThermocouplePins();
-#ifdef MAX6675_TEST_LOOP
-    // Wiring test (env T-SIM7670G-S3-max6675test): read the MAX6675 once a second forever, no modem,
-    // so a logic analyzer can watch CS/SCK/SO. Build the normal env again afterwards.
-    Serial.printf("MAX6675 test loop: SCK GPIO%d, CS GPIO%d, SO GPIO%d\n", MAX6675_SCK_PIN, MAX6675_CS_PIN, MAX6675_SO_PIN);
-    for (uint32_t n = 1;; n++) {
-        delay(1000);
-        Serial.printf("#%u SO idle (CS high): %d  ", n, digitalRead(MAX6675_SO_PIN));
-        float c = readThermocoupleOnce();
-        if (!isnan(c)) Serial.printf("%.2f C\n", c);
-    }
-#endif
     Serial.printf("Firmware version: %d%s\n", FIRMWARE_VERSION, otaPendingVerify() ? " (new, waiting for confirmation)" : "");
 
     // RTC data from another build (power-on, or the first wake after an OTA update) is not valid
@@ -1320,12 +1233,9 @@ void setup()
     }
 
     // Indoor temperature first: it decides whether the modem is needed at all
-    delay(250);  // The MAX6675 needs a full conversion after CS went high in initThermocouplePins()
-    float temp = readThermocoupleCelsius();
-    if (isnan(temp)) {
-        Serial.println("Thermocouple read failed, indoor temperature left out");
-    } else {
-        Serial.printf("Indoor temp (MAX6675): %.1f C\n", temp);
+    float temp = readDs18b20Celsius(DS18B20_INDOOR_PIN, "indoor", DS18B20_INDOOR_MAX_C);
+    if (!isnan(temp)) {
+        Serial.printf("Indoor temp (DS18B20): %.1f C\n", temp);
     }
 
     // Rising since the last report (someone lit the sauna, or it is still heating up)
@@ -1705,7 +1615,7 @@ void setup()
     }
 
     // The indoor temperature was read at wake-up; the outdoor sensor only matters for an upload
-    float outdoor = readOutdoorCelsius();
+    float outdoor = readDs18b20Celsius(DS18B20_OUTDOOR_PIN, "outdoor", DS18B20_OUTDOOR_MAX_C);
     if (!isnan(outdoor)) {
         Serial.printf("Outdoor temp (DS18B20): %.1f C\n", outdoor);
     }

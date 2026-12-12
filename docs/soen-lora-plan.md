@@ -37,7 +37,7 @@ LoRa punkt-til-punkt (rå LoRa med RadioLib), ikke LoRaWAN: ingen gateway, netv�
 |---|---|---|
 | Sender | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Modtaget 2026-11-26 |
 | Bro | XIAO ESP32S3 & Wio-SX1262 kit (Seeed) | Modtaget 2026-11-26 |
-| Hyttens board | LilyGO T-SIM7670G-S3-Standard, `s3/S3Firmware` | Kører (test i soveværelset) |
+| Hyttens board | LilyGO T-SIM7670G-S3-Standard, `s3/S3Firmware`, DS18B20 som indeføler | Kører (test i soveværelset) |
 | Bluetooth-test | XIAO nRF52840, `xiao/XiaoBleSender` | Kører i skuret (Coded PHY) |
 
 Hvert kit har XIAO ESP32S3, Wio-SX1262, LoRa-antenne og 2,4 GHz-antenne og leveres med Meshtastic.
@@ -325,6 +325,10 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   broens faktor er sat til 2,038. Senderen passede med 2,0, så det er forskel mellem de to XIAO'er
 - [x] Kæden på batteri med S3 v5 i et døgn (2026-12-10 17:01 til 2026-12-11 15:12): alle 17 uploads havde
   broens spænding og friske LoRa-data, RSSI -74 til -88 dBm. Broens celle faldt ca. 15 mV (4090 til 4072 mV)
+- [x] S3 v6 (2026-12-12): indeføleren (field3) er en DS18B20 på GPIO12 i stedet for MAX6675. Ben 3 på
+  stikrækken (printet: SCK), 3V3 på ben 16, GND på ben 15, 4,7 kOhm fra DATA til 3V3. Første måling 21,7 °C,
+  upload entry 639. Grænsen er 125 °C (saunaen kan passere 85 °C); udeføleren på GPIO16 er uændret. MAX6675
+  brugte typisk 0,7 mA hele tiden, også i dvale, mod ca. 1 µA for en DS18B20 i hvile
 - [ ] `bridge-sleep` (let dvale i vinduerne) uden USB, og mål strømmen. Genfangst efter tabt synkronisering
   (sluk senderen en time) er heller ikke testet endnu
 
@@ -368,6 +372,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-12-08 | Broens vinduer og dyb dvale virker. Vinduet forbliver -15/+20 s. Næste skridt: batteri, spændingsdeler og strømmåling |
 | 2026-12-10 | Broen kører på sin 18650 med spændingsdeler. Næste skridt: `bridge-sleep` (let dvale i vinduerne) og strømmåling |
 | 2026-12-10 | Testkanalens field5 viser broens batteri i stedet for vDrop. Linjen til S3 får broens spænding som format 2 |
+| 2026-12-12 | S3-boardets indeføler er en DS18B20 i stedet for MAX6675 (firmware v6). Sauna-boardet beholder MAX6675 |
 
 ## Erfaringer
 
@@ -393,6 +398,9 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   kun mellem kl. 06 og 23 (`ACTIVE_START_HOUR`/`ACTIVE_END_HOUR`). Broen passer sine vinduer hele natten, og
   det første upload om morgenen har frisk LoRa-data. (Natten til 2026-12-10 blev hullet først fejlagtigt
   tolket som et udfald hos operatøren, fordi begge boards havde det samtidig.)
+- LilyGO's online-diagram passer ikke med stikrækken på T-SIM7670G-S3 (ben 1 = V_BAT): diagrammet viser IO12
+  på ben 5, men GPIO12 sidder på ben 3 (printet: SCK). Følg teksten på printet. En DS18B20 på det forkerte ben
+  giver bare "no sensor found" (2026-12-12).
 - PLA er fint til en vintertest. Til flere år udendørs bruges ASA eller PETG.
 - Meshtastic: de to kit hørte ikke hinanden, fordi det ene havde forkert region, og de stod på hver sit
   preset (Medium og Long). Region og modem-preset skal være ens på begge. Det samme gælder vores egen
