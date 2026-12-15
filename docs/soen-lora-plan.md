@@ -343,6 +343,11 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 - [ ] Kablerne til broen (WAKE, UART, GND, strøm) føres væk fra antennen ud af modulets bund og vinkelret på
   antennen, ikke op langs den. Antennen skal sidde frit med 10-20 cm til kabler og metal, og så ingen kan
   lægge ting op ad den (et USB-kabel kostede 13-31 dB i haven)
+- [x] Sauna-boardet (A7670, Søen-kanalen) hjemme til reparation 2026-12-15: v16 af `A7670ETest` over USB
+  (NVS bevaret: Søen-nøgle, OTA-mappe `a7670e-stable`). Indeføleren (field3) er en DS18B20 på GPIO18 (hvor
+  MAX6675's SCK sad), 4,7 kOhm til 3V3, føler med silikonekabel. Bluetooth-scanningen er fjernet (bruges ikke på
+  A7670-boardene), så firmwaren fylder 426 kB mod ca. 1,07 MB. Første måling 21,4 °C, entry 41987. Backup af
+  v14-flashen ligger uden for git
 - [ ] Hyttens board skiftes fra den gamle A7670 til et S3-board
 
 ## Åbne spørgsmål
@@ -373,6 +378,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 | 2026-12-10 | Broen kører på sin 18650 med spændingsdeler. Næste skridt: `bridge-sleep` (let dvale i vinduerne) og strømmåling |
 | 2026-12-10 | Testkanalens field5 viser broens batteri i stedet for vDrop. Linjen til S3 får broens spænding som format 2 |
 | 2026-12-12 | S3-boardets indeføler er en DS18B20 i stedet for MAX6675 (firmware v6). Sauna-boardet beholder MAX6675 |
+| 2026-12-15 | Sauna-boardet får også DS18B20 (A7670ETest v16, GPIO18) og mister Bluetooth-scanningen |
 
 ## Erfaringer
 
