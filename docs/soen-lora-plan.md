@@ -345,7 +345,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
   lægge ting op ad den (et USB-kabel kostede 13-31 dB i haven)
 - [x] Sauna-boardet (A7670, Søen-kanalen) hjemme til reparation 2026-12-15: v16 af `A7670ETest` over USB
   (NVS bevaret: Søen-nøgle, OTA-mappe `a7670e-stable`). Indeføleren (field3) er en DS18B20 på GPIO18 (hvor
-  MAX6675's SCK sad), 4,7 kOhm til 3V3, føler med silikonekabel. Bluetooth-scanningen er fjernet (bruges ikke på
+  MAX6675's SCK sad), 4,7 kOhm til 3V3, føler i metalhus med sort kabel (sandsynligvis PVC, ikke bekræftet). Bluetooth-scanningen er fjernet (bruges ikke på
   A7670-boardene), så firmwaren fylder 426 kB mod ca. 1,07 MB. Første måling 21,4 °C, entry 41987. Backup af
   v14-flashen ligger uden for git
 - [ ] Hyttens board skiftes fra den gamle A7670 til et S3-board
