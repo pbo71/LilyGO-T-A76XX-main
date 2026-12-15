@@ -31,7 +31,10 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-11-27: `a7670e` v15, `a7670e-stable` v14.
+Udgivet pr. 2026-12-15: `a7670e` v15, `a7670e-stable` v16. Saunaboardet kører v16 (flashet via USB).
+
+v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
+når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
 
 ## Faste regler
 
@@ -42,7 +45,7 @@ Udgivet pr. 2026-11-27: `a7670e` v15, `a7670e-stable` v14.
 - Ingen push til `esp-firmware` uden din godkendelse, fordi repoet er offentligt.
 - Saunaboardet (`a7670e-stable`) opdateres kun, når du har set versionen virke på testboardet
   og siger ja.
-- Backup-filen af saunaboardets gamle flash (`source/repos/backups/soen-a7670-2026-11-12-full.bin`, uden
+- Backup-filen af saunaboardets gamle flash (`source/repos/backups/soen-a7670-*-full.bin`, uden
   for repoet) indeholder Søens nøgle og skal aldrig i git.
 
 ## En release (A7670ETest)
