@@ -34,6 +34,7 @@
 #include "esp_ota_ops.h"
 #include <OneWire.h>
 #include <DallasTemperature.h>
+#include "report_schedule.h"
 
 // debug: set 0 to remove Serial prints to save power
 #define DEBUG 0
@@ -44,7 +45,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 16
+#define FIRMWARE_VERSION 17
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -62,16 +63,12 @@
 // Reporting schedule. The ESP32 wakes every SAMPLE_INTERVAL_SEC and reads the temperature without
 // the modem (cheap). The modem only starts when a report is due:
 //   - at least every REPORT_INTERVAL_SEC between ACTIVE_START_HOUR and ACTIVE_END_HOUR (Danish time)
-//   - at once when it has risen HEATING_RISE_C since the last report (someone lit the sauna).
-//     This fires once; while it keeps rising or is at or above HOT_THRESHOLD_C, reports come
-//     every REPORT_INTERVAL_HOT_SEC instead of every 5 minutes
+//   - at once when it has risen HEATING_RISE_C since the last report (someone lit the sauna), but
+//     at most one such extra report per REPORT_INTERVAL_HOT_SEC
+//   - every REPORT_INTERVAL_HOT_SEC while it keeps rising or is at or above HOT_THRESHOLD_C
 // Outside the active hours nothing is sent and the board sleeps until ACTIVE_START_HOUR.
+// The decision itself and its settings are in report_schedule.h.
 #define SAMPLE_INTERVAL_SEC (5 * 60)
-#define REPORT_INTERVAL_SEC (60 * 60)
-#define REPORT_INTERVAL_HOT_SEC (30 * 60)
-#define REPORT_SLACK_SEC 60              // A report due within this is sent now instead of a sample later
-#define HOT_THRESHOLD_C 50.0
-#define HEATING_RISE_C 5.0
 #define ACTIVE_START_HOUR 6
 #define ACTIVE_END_HOUR 23
 #define LOCAL_TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"  // Danish time with daylight saving
@@ -99,7 +96,8 @@
 
 // ThingSpeak fields (same layout on every board):
 //   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (DS18B20),
-//   field4 battery mV, field5 daily vDrop mV. A missing or faulty sensor leaves its field out.
+//   field4 battery mV, field5 daily vDrop mV, field6 LTE signal strength dBm (since version 17).
+//   A missing or faulty sensor leaves its field out.
 // The Bluetooth sensor (fields 6-8, version 15) was removed in version 16: no A7670 board uses it.
 
 // DS18B20 outdoor sensor on GPIO0 (needs a 4.7k pull-up to 3.3V). Optional: if none answers, field2 is left out
@@ -131,7 +129,8 @@ RTC_DATA_ATTR bool low_battery_alert_sent = false;
 RTC_DATA_ATTR time_t last_ota_check = 0;
 RTC_DATA_ATTR time_t last_report_time = 0;   // Start of the last report attempt (UTC)
 RTC_DATA_ATTR float last_report_temp = NAN;  // Indoor temperature sent with it
-RTC_DATA_ATTR bool last_report_heating = false;  // The last report saw the temperature rising
+RTC_DATA_ATTR uint32_t last_report_heating = 0;  // 1: the last report saw the temperature rising
+RTC_DATA_ATTR time_t last_extra_time = 0;    // Last report sent early because of a rise (UTC)
 // RTC memory survives deep sleep, also across an OTA update to a build with a different layout.
 // The magic tells whether the RTC data above was written by this exact build.
 #define RTC_MAGIC (0xA7670000UL | FIRMWARE_VERSION)
@@ -229,8 +228,14 @@ void syncTimeFromHTTP(String httpHeader)
     
     if (http_time > 1600000000) {
         // The clock runs in UTC; LOCAL_TIMEZONE turns it into Danish time where needed
+        // The stored times were taken with the old clock. Move them along, otherwise a clock that was
+        // ahead (about 2 % after a night) or not set (cold start) makes the next sample report again
+        time_t step = http_time - time(NULL);
         struct timeval tv = { .tv_sec = http_time, .tv_usec = 0 };
         settimeofday(&tv, NULL);
+        if (last_report_time != 0) last_report_time += step;
+        if (last_extra_time != 0) last_extra_time += step;
+        Serial.printf("Clock corrected by %lld s\n", (long long)step);
 
         struct tm timeinfo;
         localtime_r(&http_time, &timeinfo);
@@ -271,9 +276,16 @@ bool inActiveHours()
     return t.tm_hour >= ACTIVE_START_HOUR && t.tm_hour < ACTIVE_END_HOUR;
 }
 
+#ifdef SCHEDULE_TEST
+#include "schedule_test.h"  // Only in the T-A7670X-schedule-test build
+#endif
+
 // Deep sleep without touching the modem (it is already off)
 void sleepWithoutModem(uint32_t sec)
 {
+#ifdef SCHEDULE_TEST
+    testSleep(sec);
+#endif
 #ifdef MODEM_RESET_PIN
     gpio_hold_en((gpio_num_t)MODEM_RESET_PIN);
     gpio_deep_sleep_hold_en();
@@ -927,9 +939,13 @@ void setup()
         last_ota_check = 0;
         last_report_time = 0;
         last_report_temp = NAN;
-        last_report_heating = false;
+        last_report_heating = 0;
+        last_extra_time = 0;
         rtc_magic = RTC_MAGIC;
     }
+#ifdef SCHEDULE_TEST
+    testWake();
+#endif
 
     loadSettings();
     otaCheckRollback();
@@ -944,13 +960,20 @@ void setup()
     }
 
     // Indoor temperature first: it decides whether the modem is needed at all
+#ifdef SCHEDULE_TEST
+    float temp = testTemperature();
+    if (!haveValidTime() || inActiveHours()) {
+        testOldRules(temp);
+    }
+#else
     float temp = readDs18b20Celsius(DS18B20_INDOOR_PIN, "indoor", DS18B20_INDOOR_MAX_C);
+#endif
     if (!isnan(temp)) {
         Serial.printf("Indoor temp (DS18B20): %.1f C\n", temp);
     }
 
-    // Rising since the last report (someone lit the sauna, or it is still heating up)
-    bool heating = !isnan(temp) && !isnan(last_report_temp) && temp >= last_report_temp + HEATING_RISE_C;
+    ReportState state = { last_report_time, last_extra_time, last_report_temp, last_report_heating != 0 };
+    ReportDecision decision = decideReport(state, time(NULL), temp);
 
     // Schedule. A new OTA image and a board without a clock always report, to confirm or to get the time
     if (haveValidTime() && !otaPendingVerify()) {
@@ -959,23 +982,27 @@ void setup()
             Serial.printf("Outside active hours - sleeping until %02d:00\n", ACTIVE_START_HOUR);
             sleepWithoutModem(sec);
         }
-        time_t now = time(NULL);
-        float ref = isnan(temp) ? last_report_temp : temp;
-        bool hot = !isnan(ref) && ref >= HOT_THRESHOLD_C;
-        uint32_t interval = (hot || last_report_heating) ? REPORT_INTERVAL_HOT_SEC : REPORT_INTERVAL_SEC;
-        bool due = last_report_time == 0 || now < last_report_time ||
-                   now - last_report_time + REPORT_SLACK_SEC >= (time_t)interval;
-        if (heating && !last_report_heating) {
-            Serial.printf("Temperature rose %.1f C since the last report - reporting now\n", temp - last_report_temp);
-        } else if (!due) {
-            Serial.printf("No report due (last %ld s ago, interval %u s)\n", (long)(now - last_report_time), interval);
+        Serial.printf("Schedule: last report %lld s ago at %.1f C (rising %u), last extra %lld s ago, interval %u s -> %s\n",
+                      (long long)(time(NULL) - last_report_time), last_report_temp, last_report_heating,
+                      last_extra_time ? (long long)(time(NULL) - last_extra_time) : -1LL, decision.interval,
+                      decision.due ? "report due" : decision.extra ? "extra report, temperature rising" : "no report");
+        if (!decision.due && !decision.extra) {
             sleepWithoutModem(SAMPLE_INTERVAL_SEC);
         }
     }
     // From here the modem runs. Remember this attempt, so a failing network does not start it every 5 minutes
     last_report_time = time(NULL);
+    if (last_report_time == 0) {
+        last_report_time = 1;  // First second after a cold start: 0 would mean "no report yet"
+    }
     last_report_temp = temp;
-    last_report_heating = heating;
+    last_report_heating = decision.heating ? 1 : 0;
+    if (decision.extra) {
+        last_extra_time = last_report_time;
+    }
+#ifdef SCHEDULE_TEST
+    testReport(decision.extra);  // Does not return: enters deep sleep
+#endif
 
     // Count only runs that use the modem, so a new image gets its full chances to upload
     if (otaPendingVerify()) {
@@ -1286,6 +1313,17 @@ void setup()
         }
     }
 
+    // Mobile signal strength for field6, to see whether missing reports come from a poor signal.
+    // AT+CSQ gives 0-31 (99 = unknown); 3GPP maps that to -113..-51 dBm in steps of 2
+    int16_t csq = modem.getSignalQuality();
+    bool signal_ready = csq >= 0 && csq <= 31;
+    int signal_dbm = -113 + 2 * csq;
+    if (signal_ready) {
+        Serial.printf("LTE signal: %d dBm (CSQ %d)\n", signal_dbm, csq);
+    } else {
+        Serial.printf("LTE signal: unknown (CSQ %d), left out\n", csq);
+    }
+
     // Initialize HTTPS
     modem.https_begin();
 
@@ -1322,6 +1360,9 @@ void setup()
         }
         if (vdrop_ready && used < MAX_URL_LENGTH) {
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field5=%ld", (long)vdrop_mv);
+        }
+        if (signal_ready && used < MAX_URL_LENGTH) {
+            used += snprintf(str + used, MAX_URL_LENGTH - used, "&field6=%d", signal_dbm);
         }
 
         printMaskedUrl("Request URL with data: ", str);

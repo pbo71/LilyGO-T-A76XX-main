@@ -36,6 +36,10 @@ Udgivet pr. 2026-12-15: `a7670e` v15, `a7670e-stable` v16. Saunaboardet kører v
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
 
+v17 (2026-12-16, **ikke udgivet endnu**): ekstra måling først ved 10 graders stigning og højst én pr. 30 min,
+ingen dobbeltmåling kl. 6 eller efter koldstart, og LTE-signalet (dBm) i field6. Før udgivelse til
+`a7670e-stable`: powerbanken sat til (OTA kræver 4,0 V), og field6 slået til på Søen-kanalen.
+
 ## Faste regler
 
 - `secrets.h` (`examples/A7670ETest/secrets.h`, `s3/S3Firmware/src/secrets.h`) og `web/config.php`
@@ -54,6 +58,8 @@ når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
 2. **Byg:** `pio run -e T-A7670X`
 3. **Test på USB** (valgfrit, men anbefalet ved større ændringer):
    `pio run -e T-A7670X -t upload -t monitor`
+   Uden SIM-kort og føler: `pio run -e T-A7670X-schedule-test -t upload -t monitor` afspiller en dag
+   med saunatemperaturer på få minutter og viser, hvornår der rapporteres. Udgives aldrig.
 4. **Commit** i kilderepoet. Du pusher.
 5. **Udgiv til testmappen:**
    ```bash
