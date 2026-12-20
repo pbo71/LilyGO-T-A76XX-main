@@ -44,10 +44,12 @@ const PAGE = {
               ] },
     field4: { name: 'Batteri', unit: 'V', digits: 2, scale: 0.001 },
     field5: { name: 'Batterifald pr. døgn', unit: 'mV', digits: 0, daily: true },
+    field6: { name: 'Mobilsignal', unit: 'dBm', digits: 0 },  // RSSI, since firmware version 17
   },
   charts: [
     { title: 'Hyttetemperatur', fields: ['field3'], unit: '°C' },
     { title: 'Batteri', fields: ['field4'], unit: 'V', minSpan: 0.1 },
+    { title: 'Mobilsignal', fields: ['field6'], unit: 'dBm', minSpan: 20 },
   ],
 };
 </script>
