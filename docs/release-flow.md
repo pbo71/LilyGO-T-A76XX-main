@@ -31,14 +31,14 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-12-15: `a7670e` v15, `a7670e-stable` v16. Saunaboardet kører v16 (flashet via USB).
+Udgivet pr. 2026-12-20: `a7670e` v15, `a7670e-stable` v17. Saunaboardet kører v16, indtil det selv har hentet v17.
 
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
 
-v17 (2026-12-16, **ikke udgivet endnu**): ekstra måling først ved 10 graders stigning og højst én pr. 30 min,
-ingen dobbeltmåling kl. 6 eller efter koldstart, og LTE-signalet (dBm) i field6. Før udgivelse til
-`a7670e-stable`: powerbanken sat til (OTA kræver 4,0 V), og field6 slået til på Søen-kanalen.
+v17 (udgivet til `a7670e-stable` 2026-12-20): ekstra måling først ved 10 graders stigning og højst én pr. 30 min,
+ingen dobbeltmåling kl. 6 eller efter koldstart, og LTE-signalet (dBm) i field6. Signalet i field6 er ikke
+testet med et rigtigt modem før udgivelsen, fordi det gamle testboard mangler SIM-kort.
 
 ## Faste regler
 
