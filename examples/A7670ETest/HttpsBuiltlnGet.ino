@@ -45,7 +45,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 17
+#define FIRMWARE_VERSION 18
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -96,8 +96,16 @@
 
 // ThingSpeak fields (same layout on every board):
 //   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (DS18B20),
-//   field4 battery mV, field5 daily vDrop mV, field6 LTE signal strength dBm (since version 17).
+//   field4 battery mV, field5 daily vDrop mV, field6 LTE signal strength dBm (since version 17),
+//   field7 why this report was sent (REPORT_REASON_*), field8 the last real reset (esp_reset_reason_t,
+//   8 = none, only deep sleep wakes) since the previous upload. Fields 7-8 are diagnostics (version 18).
 //   A missing or faulty sensor leaves its field out.
+// Report reasons for field7
+#define REPORT_REASON_DUE 1       // The normal interval has passed
+#define REPORT_REASON_EXTRA 2     // Early, the temperature is rising
+#define REPORT_REASON_NO_CLOCK 3  // No valid clock (power-on or a reset that lost the RTC)
+#define REPORT_REASON_OTA 4       // A new OTA image confirms that it can upload
+
 // The Bluetooth sensor (fields 6-8, version 15) was removed in version 16: no A7670 board uses it.
 
 // DS18B20 outdoor sensor on GPIO0 (needs a 4.7k pull-up to 3.3V). Optional: if none answers, field2 is left out
@@ -948,6 +956,13 @@ void setup()
 #endif
 
     loadSettings();
+
+    // Keep a real reset (not a deep sleep wake) in NVS until an upload has reported it in field8.
+    // NVS is written only on such resets, so the 5-minute wakes cause no flash wear
+    esp_reset_reason_t boot_reason = esp_reset_reason();
+    if (boot_reason != ESP_RST_DEEPSLEEP) {
+        prefs.putUChar("rst", (uint8_t)boot_reason);
+    }
     otaCheckRollback();
 
     // Read battery voltage FIRST, before the modem draws current
@@ -990,6 +1005,11 @@ void setup()
             sleepWithoutModem(SAMPLE_INTERVAL_SEC);
         }
     }
+    uint8_t report_reason = !haveValidTime() ? REPORT_REASON_NO_CLOCK
+                            : otaPendingVerify() ? REPORT_REASON_OTA
+                            : decision.due ? REPORT_REASON_DUE : REPORT_REASON_EXTRA;
+    Serial.printf("Report reason: %u\n", report_reason);
+
     // From here the modem runs. Remember this attempt, so a failing network does not start it every 5 minutes
     last_report_time = time(NULL);
     if (last_report_time == 0) {
@@ -1324,6 +1344,11 @@ void setup()
         Serial.printf("LTE signal: unknown (CSQ %d), left out\n", csq);
     }
 
+    // Last real reset since the previous upload, for field8 (ESP_RST_DEEPSLEEP = none)
+    uint8_t reset_code = prefs.getUChar("rst", (uint8_t)ESP_RST_DEEPSLEEP);
+    Serial.printf("Last reset since the previous upload: %u (%s)\n", reset_code,
+                  resetReasonToStr((esp_reset_reason_t)reset_code));
+
     // Initialize HTTPS
     modem.https_begin();
 
@@ -1363,6 +1388,9 @@ void setup()
         }
         if (signal_ready && used < MAX_URL_LENGTH) {
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field6=%d", signal_dbm);
+        }
+        if (used < MAX_URL_LENGTH) {
+            used += snprintf(str + used, MAX_URL_LENGTH - used, "&field7=%u&field8=%u", report_reason, reset_code);
         }
 
         printMaskedUrl("Request URL with data: ", str);
@@ -1409,6 +1437,9 @@ void setup()
     // Data reached ThingSpeak: the new firmware works well enough to keep
     if (sent_successfully) {
         otaConfirmIfPending();
+        if (prefs.isKey("rst")) {
+            prefs.remove("rst");  // Reported in field8
+        }
     }
 
     // The day's value is on ThingSpeak: start the next 24 h period from here

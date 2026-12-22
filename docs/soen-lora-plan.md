@@ -354,7 +354,7 @@ Hytten bruges fra ca. midten af august til omkring april (ca. 240 døgn).
 
 - Hvilke ThingSpeak-felter skal vandtemperatur, senderens batteri og LoRa-signal have på Søen-kanalen?
   Testkanalen bruger field6-8 (2026-12-05). På Søen er field6 tiltænkt LTE-signalet (dBm) fra
-  A7670ETest v17, så LoRa-data skal fordeles på ny dér.
+  A7670ETest v17, og field7-8 bruges midlertidigt til diagnose (v18), så LoRa-data skal fordeles på ny dér.
 - Sendestyrke og SF: fast, eller lad senderen justere efter RSSI/SNR fra ACK?
 - Hvor bredt skal lyttevinduet være, og hvor længe skal broen lytte uafbrudt efter tabt synkronisering?
 - Batterikapacitet for senderen i frost.
