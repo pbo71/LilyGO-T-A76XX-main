@@ -45,7 +45,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 18
+#define FIRMWARE_VERSION 19
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -68,7 +68,9 @@
 //   - every REPORT_INTERVAL_HOT_SEC while it keeps rising or is at or above HOT_THRESHOLD_C
 // Outside the active hours nothing is sent and the board sleeps until ACTIVE_START_HOUR.
 // The decision itself and its settings are in report_schedule.h.
+#ifndef SAMPLE_INTERVAL_SEC
 #define SAMPLE_INTERVAL_SEC (5 * 60)
+#endif
 #define ACTIVE_START_HOUR 6
 #define ACTIVE_END_HOUR 23
 #define LOCAL_TIMEZONE "CET-1CEST,M3.5.0,M10.5.0/3"  // Danish time with daylight saving
@@ -97,14 +99,40 @@
 // ThingSpeak fields (same layout on every board):
 //   field1 firmware version, field2 outdoor temp (DS18B20), field3 indoor temp (DS18B20),
 //   field4 battery mV, field5 daily vDrop mV, field6 LTE signal strength dBm (since version 17),
-//   field7 why this report was sent (REPORT_REASON_*), field8 the last real reset (esp_reset_reason_t,
-//   8 = none, only deep sleep wakes) since the previous upload. Fields 7-8 are diagnostics (version 18).
+//   field7 why this report was sent (REPORT_REASON_*), field8 the last real reset since the previous
+//   upload: 100 * the step it happened in (STEP_*) + esp_reset_reason_t, 8 = none, only deep sleep
+//   wakes. Fields 7-8 are diagnostics (version 18, the step since version 19).
 //   A missing or faulty sensor leaves its field out.
 // Report reasons for field7
 #define REPORT_REASON_DUE 1       // The normal interval has passed
 #define REPORT_REASON_EXTRA 2     // Early, the temperature is rising
 #define REPORT_REASON_NO_CLOCK 3  // No valid clock (power-on or a reset that lost the RTC)
 #define REPORT_REASON_OTA 4       // A new OTA image confirms that it can upload
+#define REPORT_REASON_RETRY 5     // The ESP32 crashed during this report, so it is tried again
+#define REPORT_CRASH_RETRIES 2    // Then wait for the next normal report
+
+// Steps for field8: how far the program was when the ESP32 was reset
+#define STEP_UNKNOWN 0            // Power-on, or the first start of a new build
+#define STEP_SAMPLE 10            // Awake, reading the sensor
+#define STEP_SAMPLE_SLEEP 11      // Going to sleep, or asleep, without having used the modem
+#define STEP_MODEM_POWER 20       // From here to STEP_UPLOADED a report is in progress
+#define STEP_MODEM_RESET 21
+#define STEP_MODEM_BOOT 22
+#define STEP_MODEM_AT 23
+#define STEP_SIM 30
+#define STEP_NETWORK_SETUP 31
+#define STEP_REGISTRATION 32
+#define STEP_DATA_CONNECTION 40
+#define STEP_OUTDOOR_SENSOR 41
+#define STEP_VDROP 42
+#define STEP_SIGNAL 43
+#define STEP_HTTP_START 50
+#define STEP_HTTP_SEND 51
+#define STEP_HTTP_ANSWER 52
+#define STEP_UPLOADED 60
+#define STEP_OTA_CHECK 61
+#define STEP_MODEM_OFF 70
+#define STEP_MODEM_SLEEP 71       // Going to sleep, or asleep, after using the modem
 
 // The Bluetooth sensor (fields 6-8, version 15) was removed in version 16: no A7670 board uses it.
 
@@ -131,18 +159,49 @@ TinyGsm modem(SerialAT);
 // APNs from other operators are welcome to submit PRs for filling.
 #define NETWORK_APN "internet" // CHN-CT: China Telecom
 
-// RTC memory to persist data across deep sleep
-RTC_DATA_ATTR bool modem_initialized = false;
-RTC_DATA_ATTR bool low_battery_alert_sent = false;
-RTC_DATA_ATTR time_t last_ota_check = 0;
-RTC_DATA_ATTR time_t last_report_time = 0;   // Start of the last report attempt (UTC)
-RTC_DATA_ATTR float last_report_temp = NAN;  // Indoor temperature sent with it
-RTC_DATA_ATTR uint32_t last_report_heating = 0;  // 1: the last report saw the temperature rising
-RTC_DATA_ATTR time_t last_extra_time = 0;    // Last report sent early because of a rise (UTC)
-// RTC memory survives deep sleep, also across an OTA update to a build with a different layout.
-// The magic tells whether the RTC data above was written by this exact build.
+// RTC memory to persist data across deep sleep and crashes. RTC_NOINIT_ATTR, not RTC_DATA_ATTR: the
+// bootloader sets RTC_DATA_ATTR back to its initial values on every reset that is not a deep sleep wake.
+// Until version 18 a crash therefore erased the schedule, and reports came minutes apart while heating.
+// Initial values: resetRtcState()
+RTC_NOINIT_ATTR bool low_battery_alert_sent;
+RTC_NOINIT_ATTR time_t last_ota_check;
+RTC_NOINIT_ATTR time_t last_report_time;       // Start of the last report attempt (UTC)
+RTC_NOINIT_ATTR float last_report_temp;        // Indoor temperature sent with it
+RTC_NOINIT_ATTR uint32_t last_report_heating;  // 1: the last report saw the temperature rising
+RTC_NOINIT_ATTR time_t last_extra_time;        // Last report sent early because of a rise (UTC)
+RTC_NOINIT_ATTR uint32_t program_step;         // STEP_*, tells after a reset where it happened
+RTC_NOINIT_ATTR uint32_t crash_retries;        // Retries of the current report after a crash
+// RTC memory survives deep sleep, also across an OTA update to a build with a different layout, and is
+// random after power-on. The magic tells whether the data above was written by this exact build.
 #define RTC_MAGIC (0xA7670000UL | FIRMWARE_VERSION)
-RTC_DATA_ATTR uint32_t rtc_magic = 0;
+RTC_NOINIT_ATTR uint32_t rtc_magic;
+
+void resetRtcState()
+{
+    low_battery_alert_sent = false;
+    last_ota_check = 0;
+    last_report_time = 0;
+    last_report_temp = NAN;
+    last_report_heating = 0;
+    last_extra_time = 0;
+    program_step = STEP_UNKNOWN;
+    crash_retries = 0;
+    rtc_magic = RTC_MAGIC;
+}
+
+// Remember how far the program is, see STEP_*
+void markStep(uint32_t step)
+{
+    program_step = step;
+#ifdef CRASH_TEST_STEP  // Only for tests: lock up here, like the sauna board does
+    if (step == CRASH_TEST_STEP) {
+        Serial.printf("TEST: locking up in step %u\n", (unsigned)step);
+        Serial.flush();
+        portDISABLE_INTERRUPTS();
+        for (;;) {}
+    }
+#endif
+}
 
 // Secrets and OTA state, stored in NVS (written once by the T-A7670X-provision build)
 Preferences prefs;
@@ -298,6 +357,7 @@ void sleepWithoutModem(uint32_t sec)
     gpio_hold_en((gpio_num_t)MODEM_RESET_PIN);
     gpio_deep_sleep_hold_en();
 #endif
+    markStep(STEP_SAMPLE_SLEEP);
     Serial.printf("Sleeping %u s without the modem\n", sec);
     Serial.flush();
     esp_sleep_enable_timer_wakeup((uint64_t)sec * uS_TO_S_FACTOR);
@@ -690,6 +750,7 @@ void sendLowBatterySMS(uint32_t voltage)
 
 void powerModemDown()
 {
+    markStep(STEP_MODEM_OFF);
     // Read battery voltage to determine sleep duration
     uint32_t battery_voltage = analogReadMilliVolts(BOARD_BAT_ADC_PIN) * 2;
     
@@ -750,6 +811,7 @@ void powerModemDown()
     gpio_deep_sleep_hold_en();
 #endif
 
+    markStep(STEP_MODEM_SLEEP);
     Serial.println("Enter esp32 goto deepsleep!");
     Serial.flush();
 
@@ -942,15 +1004,24 @@ void setup()
 
     // RTC data from another build (power-on, or the first wake after an OTA update) is not valid
     if (rtc_magic != RTC_MAGIC) {
-        modem_initialized = false;
-        low_battery_alert_sent = false;
-        last_ota_check = 0;
-        last_report_time = 0;
-        last_report_temp = NAN;
-        last_report_heating = 0;
-        last_extra_time = 0;
-        rtc_magic = RTC_MAGIC;
+        resetRtcState();
     }
+    esp_reset_reason_t boot_reason = esp_reset_reason();
+    uint32_t reset_step = program_step;  // Only meaningful after a real reset
+    bool crashed_in_report = boot_reason != ESP_RST_DEEPSLEEP && reset_step >= STEP_MODEM_POWER && reset_step < STEP_UPLOADED;
+    markStep(STEP_SAMPLE);
+#ifdef CRASH_TEST_STEP
+    static RTC_DATA_ATTR uint32_t probe = 0;  // Shows what a crash does to RTC_DATA_ATTR
+    Serial.printf("TEST: RTC_DATA_ATTR probe %u, last report %lld\n", (unsigned)probe, (long long)last_report_time);
+    probe = 1234;
+    if (boot_reason == ESP_RST_DEEPSLEEP) {
+        last_report_time -= REPORT_INTERVAL_SEC;  // Make a report due on every timer wake
+    }
+    if (!haveValidTime()) {
+        struct timeval tv = { .tv_sec = 1797944400, .tv_usec = 0 };  // Midday: no SIM, so no real clock
+        settimeofday(&tv, NULL);
+    }
+#endif
 #ifdef SCHEDULE_TEST
     testWake();
 #endif
@@ -959,9 +1030,10 @@ void setup()
 
     // Keep a real reset (not a deep sleep wake) in NVS until an upload has reported it in field8.
     // NVS is written only on such resets, so the 5-minute wakes cause no flash wear
-    esp_reset_reason_t boot_reason = esp_reset_reason();
     if (boot_reason != ESP_RST_DEEPSLEEP) {
-        prefs.putUChar("rst", (uint8_t)boot_reason);
+        uint32_t code = 100 * reset_step + (uint32_t)boot_reason;
+        prefs.putUInt("rst_code", code);
+        Serial.printf("Reset in step %u, code %u\n", (unsigned)reset_step, (unsigned)code);
     }
     otaCheckRollback();
 
@@ -990,6 +1062,13 @@ void setup()
     ReportState state = { last_report_time, last_extra_time, last_report_temp, last_report_heating != 0 };
     ReportDecision decision = decideReport(state, time(NULL), temp);
 
+    // A crash during a report: send it now instead of losing it, but do not keep a crashing modem running
+    bool crash_retry = crashed_in_report && crash_retries < REPORT_CRASH_RETRIES;
+    if (crash_retry) {
+        crash_retries++;
+        decision.heating = decision.heating || last_report_heating != 0;  // As the interrupted attempt saw it
+    }
+
     // Schedule. A new OTA image and a board without a clock always report, to confirm or to get the time
     if (haveValidTime() && !otaPendingVerify()) {
         if (!inActiveHours()) {
@@ -1000,15 +1079,20 @@ void setup()
         Serial.printf("Schedule: last report %lld s ago at %.1f C (rising %u), last extra %lld s ago, interval %u s -> %s\n",
                       (long long)(time(NULL) - last_report_time), last_report_temp, last_report_heating,
                       last_extra_time ? (long long)(time(NULL) - last_extra_time) : -1LL, decision.interval,
-                      decision.due ? "report due" : decision.extra ? "extra report, temperature rising" : "no report");
-        if (!decision.due && !decision.extra) {
+                      crash_retry ? "retry after a crash" : decision.due ? "report due" : decision.extra ? "extra report, temperature rising" : "no report");
+        if (!crash_retry && !decision.due && !decision.extra) {
             sleepWithoutModem(SAMPLE_INTERVAL_SEC);
         }
     }
     uint8_t report_reason = !haveValidTime() ? REPORT_REASON_NO_CLOCK
                             : otaPendingVerify() ? REPORT_REASON_OTA
+                            : crash_retry ? REPORT_REASON_RETRY
                             : decision.due ? REPORT_REASON_DUE : REPORT_REASON_EXTRA;
     Serial.printf("Report reason: %u\n", report_reason);
+
+    if (!crash_retry) {
+        crash_retries = 0;
+    }
 
     // From here the modem runs. Remember this attempt, so a failing network does not start it every 5 minutes
     last_report_time = time(NULL);
@@ -1023,6 +1107,8 @@ void setup()
 #ifdef SCHEDULE_TEST
     testReport(decision.extra);  // Does not return: enters deep sleep
 #endif
+
+    markStep(STEP_MODEM_POWER);
 
     // Count only runs that use the modem, so a new image gets its full chances to upload
     if (otaPendingVerify()) {
@@ -1054,7 +1140,6 @@ void setup()
     // Check if this is a cold start from USB power
     if (isColdStart()) {
         Serial.println("Cold start detected - powering on modem automatically");
-        modem_initialized = false;  // Force full initialization on cold start
 #ifdef BOARD_POWERON_PIN
         pinMode(BOARD_POWERON_PIN, OUTPUT);
         digitalWrite(BOARD_POWERON_PIN, HIGH);
@@ -1116,6 +1201,7 @@ void setup()
     digitalWrite(MODEM_DTR_PIN, LOW);
     {
         Serial.println("Full modem initialization...");
+        markStep(STEP_MODEM_RESET);
         // Release the reset pin hold set before deep sleep, otherwise the pulse below has no effect
         gpio_hold_dis((gpio_num_t)MODEM_RESET_PIN);
         gpio_deep_sleep_hold_dis();
@@ -1129,6 +1215,7 @@ void setup()
         digitalWrite(MODEM_RESET_PIN, !MODEM_RESET_LEVEL);
         delay(1000);
 
+        markStep(STEP_MODEM_BOOT);
         pinMode(BOARD_PWRKEY_PIN, OUTPUT);
         digitalWrite(BOARD_PWRKEY_PIN, LOW);
         delay(200);
@@ -1137,9 +1224,9 @@ void setup()
         digitalWrite(BOARD_PWRKEY_PIN, LOW);
 
         delay(4000);  // Allow full modem boot
-        modem_initialized = true;  // Mark as initialized for next wake
     }
 
+    markStep(STEP_MODEM_AT);
     Serial.println("Verifying modem is online...");
 
     int retry = 0;
@@ -1152,7 +1239,6 @@ void setup()
         if (retry++ > max_retries)
         {
             Serial.printf("Modem failed after %d retries at %umV. Entering recovery sleep...\n", max_retries, battery_voltage);
-            modem_initialized = false;  // Reset flag so next wake does full init
             // Deinit watchdog before sleep
             esp_task_wdt_delete(NULL);
             esp_task_wdt_deinit();
@@ -1164,6 +1250,7 @@ void setup()
     Serial.println("Modem online!");
 
     // Check if SIM card is online
+    markStep(STEP_SIM);
     SimStatus sim = SIM_ERROR;
     unsigned long sim_wait_start = millis();
     while (sim != SIM_READY)
@@ -1172,7 +1259,6 @@ void setup()
         if (millis() - sim_wait_start > SIM_READY_TIMEOUT_MS)
         {
             Serial.println("SIM card not ready before timeout. Powering down until next cycle...");
-            modem_initialized = false;  // Do a full init on next wake
             powerModemDown();
         }
         sim = modem.getSimStatus();
@@ -1190,6 +1276,7 @@ void setup()
         delay(1000);
     }
 
+    markStep(STEP_NETWORK_SETUP);
 #ifndef TINY_GSM_MODEM_SIM7672
     if (!modem.setNetworkMode(MODEM_NETWORK_AUTO))
     {
@@ -1210,6 +1297,7 @@ void setup()
 #endif
 
     // Check network registration status
+    markStep(STEP_REGISTRATION);
     int16_t sq;
     Serial.print("Wait for the modem to register with the network.");
     RegStatus status = REG_NO_RESULT;
@@ -1222,7 +1310,6 @@ void setup()
         if (millis() - reg_wait_start > NETWORK_REG_TIMEOUT_MS)
         {
             Serial.println("Network registration timed out. Powering down until next cycle...");
-            modem_initialized = false;  // Do a full init on next wake
             powerModemDown();
         }
         status = modem.getRegistrationStatus();
@@ -1236,7 +1323,6 @@ void setup()
             break;
         case REG_DENIED:
             Serial.println("Network registration was rejected, please check if the APN is correct");
-            modem_initialized = false;  // Do a full init on next wake
             powerModemDown();  // Does not return: enters deep sleep
             break;
         case REG_OK_HOME:
@@ -1270,6 +1356,7 @@ void setup()
     // between HTTP sessions (the upload, the OTA check and one session per OTA chunk). Without it
     // a new AT+HTTPINIT failed right after the upload. NETOPEN can take up to 120 s to answer;
     // the library waits only 1 s, so wait here instead.
+    markStep(STEP_DATA_CONNECTION);
     modem.sendAT("+NETOPEN");
     int netopen = modem.waitResponse(30000UL, "+NETOPEN: 0", "+IP ERROR: Network is already opened");
     if (netopen != 1 && netopen != 2) {
@@ -1307,12 +1394,14 @@ void setup()
     }
 
     // The indoor temperature was read at wake-up; the outdoor sensor only matters for an upload
+    markStep(STEP_OUTDOOR_SENSOR);
     float outdoor = readDs18b20Celsius(DS18B20_OUTDOOR_PIN, "outdoor", DS18B20_OUTDOOR_MAX_C);
     if (!isnan(outdoor)) {
         Serial.printf("Outdoor temp (DS18B20): %.1f C\n", outdoor);
     }
 
     // Daily voltage drop for field5: compare with a reference stored in NVS a day ago
+    markStep(STEP_VDROP);
     bool vdrop_ready = false;
     int32_t vdrop_mv = 0;
     time_t now_time = time(NULL);
@@ -1335,6 +1424,7 @@ void setup()
 
     // Mobile signal strength for field6, to see whether missing reports come from a poor signal.
     // AT+CSQ gives 0-31 (99 = unknown); 3GPP maps that to -113..-51 dBm in steps of 2
+    markStep(STEP_SIGNAL);
     int16_t csq = modem.getSignalQuality();
     bool signal_ready = csq >= 0 && csq <= 31;
     int signal_dbm = -113 + 2 * csq;
@@ -1345,11 +1435,12 @@ void setup()
     }
 
     // Last real reset since the previous upload, for field8 (ESP_RST_DEEPSLEEP = none)
-    uint8_t reset_code = prefs.getUChar("rst", (uint8_t)ESP_RST_DEEPSLEEP);
-    Serial.printf("Last reset since the previous upload: %u (%s)\n", reset_code,
-                  resetReasonToStr((esp_reset_reason_t)reset_code));
+    unsigned reset_code = prefs.getUInt("rst_code", ESP_RST_DEEPSLEEP);
+    Serial.printf("Last reset since the previous upload: code %u, step %u (%s)\n", reset_code, reset_code / 100,
+                  resetReasonToStr((esp_reset_reason_t)(reset_code % 100)));
 
     // Initialize HTTPS
+    markStep(STEP_HTTP_START);
     modem.https_begin();
 
     // Send data only ONCE per cycle
@@ -1404,7 +1495,9 @@ void setup()
 
         esp_task_wdt_reset();  // Reset before potentially long HTTPS operation
         
+        markStep(STEP_HTTP_SEND);
         int httpCode = modem.https_get();
+        markStep(STEP_HTTP_ANSWER);
         if (httpCode != 200)
         {
             Serial.print("HTTP get failed ! error code = ");
@@ -1434,11 +1527,13 @@ void setup()
         Serial.println("Failed to send data after retries");
     }
 
+    markStep(STEP_UPLOADED);
+
     // Data reached ThingSpeak: the new firmware works well enough to keep
     if (sent_successfully) {
         otaConfirmIfPending();
-        if (prefs.isKey("rst")) {
-            prefs.remove("rst");  // Reported in field8
+        if (prefs.isKey("rst_code")) {
+            prefs.remove("rst_code");  // Reported in field8
         }
     }
 
@@ -1453,6 +1548,7 @@ void setup()
 
     // Only when the upload worked: a poor connection cannot download 1 MB anyway
     if (sent_successfully) {
+        markStep(STEP_OTA_CHECK);
         checkForOtaUpdate(battery_voltage);
     }
 

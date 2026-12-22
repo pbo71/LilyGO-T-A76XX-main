@@ -31,7 +31,7 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-12-22: `a7670e` v15, `a7670e-stable` v18. Saunaboardet kørte v17 fra 2026-12-20 og henter v18 selv.
+Udgivet pr. 2026-12-22: `a7670e` v15, `a7670e-stable` v19. Saunaboardet har kørt v18 siden kl. 17:06 og henter v19 selv.
 
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
@@ -45,6 +45,12 @@ saunaboardet stadig sender for tætte målinger under opvarmning, selv om v17's 
 field7 = årsag til målingen (1 fast tid, 2 ekstra ved stigning, 3 intet ur, 4 ny version bekræfter sig selv),
 field8 = seneste rigtige genstart siden sidste upload (`esp_reset_reason_t`: 8 ingen, 1 strøm på, 3 software,
 4 crash, 6 watchdog, 9 spændingsdyk). Felterne kan fjernes igen, når årsagen er fundet.
+
+v19 (udgivet til `a7670e-stable` 2026-12-22): v18 viste, at ESP32'en låser (interrupt watchdog, kode 5) før næsten
+hver upload. Genstarten slettede tidsplanen i RTC-hukommelsen, og det gav de tætte målinger. Tidsplanen overlever nu
+en genstart, og en afbrudt måling prøves igen højst to gange (field7 = 5). field8 = 100 * trin + genstartskode, hvor
+trinnene er `STEP_*` i `HttpsBuiltlnGet.ino` (fx 3205 = trin 32, kode 5). Årsagen til selve låsningen er ikke fundet
+endnu. Testet på testboardet uden SIM-kort; uploaden er ikke testet før udgivelsen.
 
 ## Faste regler
 
