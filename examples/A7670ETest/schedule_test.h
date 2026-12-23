@@ -52,7 +52,7 @@ void testWake()
     if (test_true_ms / 1000 >= TEST_END) {
         Serial.printf("TEST DONE: %u wakes, %u reports (version 16 rules: %u)\n", test_wakes, test_reports, test_old_reports);
         Serial.flush();
-        esp_deep_sleep_start();  // No wake-up source: stays off until reset
+        enterDeepSleep();  // No wake-up source: stays off until reset
     }
 }
 
@@ -80,7 +80,7 @@ void testSleep(uint32_t sec)
     test_true_ms += (int64_t)sec * 100000 / 102 + 1000;       // 2 % less time has really passed
     Serial.flush();
     esp_sleep_enable_timer_wakeup(TEST_SLEEP_MS * 1000ULL);
-    esp_deep_sleep_start();
+    enterDeepSleep();
 }
 
 // The version 16 decision on the same samples. It shares the corrected clock, but not the corrected times

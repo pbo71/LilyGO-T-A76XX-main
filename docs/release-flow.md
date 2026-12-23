@@ -31,7 +31,8 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-12-22: `a7670e` v15, `a7670e-stable` v19. Saunaboardet har kørt v18 siden kl. 17:06 og henter v19 selv.
+Udgivet pr. 2026-12-23: `a7670e` v15, `a7670e-stable` v20. Saunaboardet kørte v19 og har været tavst siden 2026-12-23
+kl. 14:58. Det henter v20, når det bliver genstartet.
 
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
@@ -49,8 +50,20 @@ field8 = seneste rigtige genstart siden sidste upload (`esp_reset_reason_t`: 8 i
 v19 (udgivet til `a7670e-stable` 2026-12-22): v18 viste, at ESP32'en låser (interrupt watchdog, kode 5) før næsten
 hver upload. Genstarten slettede tidsplanen i RTC-hukommelsen, og det gav de tætte målinger. Tidsplanen overlever nu
 en genstart, og en afbrudt måling prøves igen højst to gange (field7 = 5). field8 = 100 * trin + genstartskode, hvor
-trinnene er `STEP_*` i `HttpsBuiltlnGet.ino` (fx 3205 = trin 32, kode 5). Årsagen til selve låsningen er ikke fundet
-endnu. Testet på testboardet uden SIM-kort; uploaden er ikke testet før udgivelsen.
+trinnene er `STEP_*` i `HttpsBuiltlnGet.ino` (fx 3205 = trin 32, kode 5). Årsagen til selve låsningen blev
+fundet med v20. Testet på testboardet uden SIM-kort; uploaden er ikke testet før udgivelsen.
+
+v20 (udgivet til `a7670e-stable` 2026-12-23): retter genstarten ved hver måling. Saunaboardet viste altid trin 20
+(2005 eller 2009). Målt med oscilloskop på testboardet på batteri: når GPIO12 tænder modemmets forsyning, og
+modemmets kondensatorer (ca. 170 uF) er tomme, falder 3V3 til 1,6-2,2 V i 1-2 ms, og ESP32'en genstarter. Med 5 V på USB
+er forsyningen altid tændt, så fejlen ses kun på batteri.
+- Forsyningen holdes nu tændt i deep sleep (GPIO12 holdes høj), og kun selve modemmet slukkes. Dykket kommer derfor kun
+  ved koldstart, og efter en pause med for lavt batteri eller et modem, der ikke svarer.
+- En RTC-watchdog med eget ur genstarter boardet, hvis det er vågent i mere end ca. 20 minutter. Saunaboardet har været
+  tavst to gange (2026-12-18 og 2026-12-23) med fuldt batteri og godt signal, formentlig fordi ESP32'en hang helt.
+- Testet på batteri uden dyk efter dvale, og watchdoggen med en fremprovokeret låsning
+  (`-DCRASH_TEST_STEP=20 -DCRASH_TEST_HANG -DAWAKE_LIMIT_SEC=15`). Ikke testet før udgivelsen: upload og strømforbruget
+  i dvale.
 
 ## Faste regler
 

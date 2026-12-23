@@ -29,6 +29,11 @@
 #include <sys/time.h>
 #include "lwip/apps/sntp.h"
 #include <Preferences.h>
+#include "hal/wdt_hal.h"
+#include "soc/rtc.h"
+#ifdef CRASH_TEST_HANG
+#include "soc/timer_group_reg.h"
+#endif
 #include <Update.h>
 #include <MD5Builder.h>
 #include "esp_ota_ops.h"
@@ -45,7 +50,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 19
+#define FIRMWARE_VERSION 20
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -171,6 +176,7 @@ RTC_NOINIT_ATTR uint32_t last_report_heating;  // 1: the last report saw the tem
 RTC_NOINIT_ATTR time_t last_extra_time;        // Last report sent early because of a rise (UTC)
 RTC_NOINIT_ATTR uint32_t program_step;         // STEP_*, tells after a reset where it happened
 RTC_NOINIT_ATTR uint32_t crash_retries;        // Retries of the current report after a crash
+RTC_NOINIT_ATTR uint32_t modem_supply_held;    // 1: the modem supply is kept on in deep sleep
 // RTC memory survives deep sleep, also across an OTA update to a build with a different layout, and is
 // random after power-on. The magic tells whether the data above was written by this exact build.
 #define RTC_MAGIC (0xA7670000UL | FIRMWARE_VERSION)
@@ -186,7 +192,34 @@ void resetRtcState()
     last_extra_time = 0;
     program_step = STEP_UNKNOWN;
     crash_retries = 0;
+    modem_supply_held = 0;
     rtc_magic = RTC_MAGIC;
+}
+
+// Last safety net: a watchdog in the RTC domain with its own clock. The sauna board has gone silent twice
+// with a full battery and good signal, so something can hang the ESP32 beyond the normal watchdogs.
+// It covers all the time awake and must be off in deep sleep. Longer than the longest OTA download
+#ifndef AWAKE_LIMIT_SEC
+#define AWAKE_LIMIT_SEC (20 * 60)
+#endif
+static wdt_hal_context_t rtc_wdt = RWDT_HAL_CONTEXT_DEFAULT();
+
+void startAwakeWatchdog()
+{
+    wdt_hal_init(&rtc_wdt, WDT_RWDT, 0, false);
+    wdt_hal_write_protect_disable(&rtc_wdt);
+    wdt_hal_config_stage(&rtc_wdt, WDT_STAGE0, (uint32_t)AWAKE_LIMIT_SEC * rtc_clk_slow_freq_get_hz(), WDT_STAGE_ACTION_RESET_RTC);
+    wdt_hal_enable(&rtc_wdt);
+    wdt_hal_write_protect_enable(&rtc_wdt);
+}
+
+// The only way into deep sleep
+void enterDeepSleep()
+{
+    wdt_hal_write_protect_disable(&rtc_wdt);
+    wdt_hal_disable(&rtc_wdt);
+    wdt_hal_write_protect_enable(&rtc_wdt);
+    esp_deep_sleep_start();
 }
 
 // Remember how far the program is, see STEP_*
@@ -198,6 +231,12 @@ void markStep(uint32_t step)
         Serial.printf("TEST: locking up in step %u\n", (unsigned)step);
         Serial.flush();
         portDISABLE_INTERRUPTS();
+#ifdef CRASH_TEST_HANG  // Switch the normal watchdogs off too, only the RTC watchdog is left
+        for (int i = 0; i < 2; i++) {
+            REG_WRITE(TIMG_WDTWPROTECT_REG(i), 0x50D83AA1);
+            REG_WRITE(TIMG_WDTCONFIG0_REG(i), 0);
+        }
+#endif
         for (;;) {}
     }
 #endif
@@ -347,6 +386,28 @@ bool inActiveHours()
 #include "schedule_test.h"  // Only in the T-A7670X-schedule-test build
 #endif
 
+#ifdef BOARD_POWERON_PIN
+// After a report the modem is switched off, but its supply stays on in deep sleep. Turning the supply on
+// charges about 170 uF of modem capacitors from the node that feeds the ESP32's 3.3 V regulator. With
+// empty capacitors 3V3 drops to 2.2 V for up to 1 ms and the ESP32 resets (measured on battery,
+// 2026-12-23). Until version 19 this happened in every report from the sauna board.
+void holdModemSupply()
+{
+    pinMode(BOARD_POWERON_PIN, OUTPUT);
+    digitalWrite(BOARD_POWERON_PIN, HIGH);
+    gpio_hold_en((gpio_num_t)BOARD_POWERON_PIN);
+    modem_supply_held = 1;
+}
+
+// After a deep sleep wake: let the program drive the pin again, without a gap in the supply
+void releaseModemSupply()
+{
+    pinMode(BOARD_POWERON_PIN, OUTPUT);
+    digitalWrite(BOARD_POWERON_PIN, HIGH);
+    gpio_hold_dis((gpio_num_t)BOARD_POWERON_PIN);
+}
+#endif
+
 // Deep sleep without touching the modem (it is already off)
 void sleepWithoutModem(uint32_t sec)
 {
@@ -357,11 +418,16 @@ void sleepWithoutModem(uint32_t sec)
     gpio_hold_en((gpio_num_t)MODEM_RESET_PIN);
     gpio_deep_sleep_hold_en();
 #endif
+#ifdef BOARD_POWERON_PIN
+    if (modem_supply_held) {
+        holdModemSupply();  // Still on since the last report
+    }
+#endif
     markStep(STEP_SAMPLE_SLEEP);
     Serial.printf("Sleeping %u s without the modem\n", sec);
     Serial.flush();
     esp_sleep_enable_timer_wakeup((uint64_t)sec * uS_TO_S_FACTOR);
-    esp_deep_sleep_start();
+    enterDeepSleep();
 }
 
 // One DS18B20 on its own pin. NAN when no sensor answers or the value is invalid.
@@ -800,8 +866,7 @@ void powerModemDown()
     delay(2000);
 
 #ifdef BOARD_POWERON_PIN
-    // Turn off DC boost to power off the modem
-    digitalWrite(BOARD_POWERON_PIN, LOW);
+    holdModemSupply();  // The modem is off, but its supply stays on
 #endif
 
 #ifdef MODEM_RESET_PIN
@@ -826,7 +891,7 @@ void powerModemDown()
     // Enable only timer wakeup and enter deep sleep.
     esp_sleep_enable_timer_wakeup((uint64_t)SAMPLE_INTERVAL_SEC * uS_TO_S_FACTOR);
     delay(200);
-    esp_deep_sleep_start();
+    enterDeepSleep();
 }
 
 bool setupNetwork(uint8_t maxAttempts = 3) {
@@ -995,6 +1060,7 @@ bool configureSSLForOTA() {
 
 void setup()
 {
+    startAwakeWatchdog();
     Serial.begin(115200);
     delay(50);
     setenv("TZ", LOCAL_TIMEZONE, 1);
@@ -1010,6 +1076,13 @@ void setup()
     uint32_t reset_step = program_step;  // Only meaningful after a real reset
     bool crashed_in_report = boot_reason != ESP_RST_DEEPSLEEP && reset_step >= STEP_MODEM_POWER && reset_step < STEP_UPLOADED;
     markStep(STEP_SAMPLE);
+#ifdef BOARD_POWERON_PIN
+    if (boot_reason != ESP_RST_DEEPSLEEP) {
+        modem_supply_held = 0;  // A real reset turned the supply off
+    } else if (modem_supply_held) {
+        releaseModemSupply();
+    }
+#endif
 #ifdef CRASH_TEST_STEP
     static RTC_DATA_ATTR uint32_t probe = 0;  // Shows what a crash does to RTC_DATA_ATTR
     Serial.printf("TEST: RTC_DATA_ATTR probe %u, last report %lld\n", (unsigned)probe, (long long)last_report_time);
@@ -1132,9 +1205,10 @@ void setup()
         battery_voltage = 4200;  // Use nominal value so battery checks pass
     } else if (battery_voltage < MINIMUM_MODEM_VOLTAGE) {
         Serial.printf("Battery too low (%umV) for modem startup. Entering long sleep...\n", battery_voltage);
-        // Sleep for 2 hours to allow charging/recovery
+        // Sleep for 2 hours to allow charging/recovery, with the modem supply off to save the battery
+        modem_supply_held = 0;
         esp_sleep_enable_timer_wakeup(2 * 60 * 60 * uS_TO_S_FACTOR);
-        esp_deep_sleep_start();
+        enterDeepSleep();
     }
 
     // Check if this is a cold start from USB power
@@ -1242,9 +1316,10 @@ void setup()
             // Deinit watchdog before sleep
             esp_task_wdt_delete(NULL);
             esp_task_wdt_deinit();
-            // Sleep 30 minutes before retry
+            // Sleep 30 minutes before retry, with the supply off: that also resets a hung modem
+            modem_supply_held = 0;
             esp_sleep_enable_timer_wakeup(30 * 60 * uS_TO_S_FACTOR);
-            esp_deep_sleep_start();
+            enterDeepSleep();
         }
     }
     Serial.println("Modem online!");
