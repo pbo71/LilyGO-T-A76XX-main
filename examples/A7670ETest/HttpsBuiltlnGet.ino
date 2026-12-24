@@ -50,7 +50,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 20
+#define FIRMWARE_VERSION 21
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -86,6 +86,7 @@
 #define VOLTAGE_MULTIPLIER 2
 #define SIM_READY_TIMEOUT_MS 60000UL      // Give up waiting for the SIM after 1 minute
 #define NETWORK_REG_TIMEOUT_MS 180000UL   // Give up network registration after 3 minutes
+#define SIGNAL_TIMEOUT_MS 10000UL  // longest wait for the first signal measurement
 #define MODEM_INIT_RETRY 10
 #define CHECK_BATTERY_THRESHOLD 3600  // 3.6V in millivolts
 #define DEEP_SLEEP_THRESHOLD 3500     // 3.5V in millivolts - critical battery protection
@@ -1500,7 +1501,15 @@ void setup()
     // Mobile signal strength for field6, to see whether missing reports come from a poor signal.
     // AT+CSQ gives 0-31 (99 = unknown); 3GPP maps that to -113..-51 dBm in steps of 2
     markStep(STEP_SIGNAL);
+    // The modem can register before it has a signal measurement and then answers 99, so ask again
     int16_t csq = modem.getSignalQuality();
+    unsigned long signal_wait_start = millis();
+    while ((csq < 0 || csq > 31) && millis() - signal_wait_start < SIGNAL_TIMEOUT_MS) {
+        esp_task_wdt_reset();
+        delay(1000);
+        csq = modem.getSignalQuality();
+    }
+    Serial.printf("Signal check took %lu ms\n", millis() - signal_wait_start);
     bool signal_ready = csq >= 0 && csq <= 31;
     int signal_dbm = -113 + 2 * csq;
     if (signal_ready) {

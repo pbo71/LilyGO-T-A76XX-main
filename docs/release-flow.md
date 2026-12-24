@@ -31,8 +31,8 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-12-23: `a7670e` v15, `a7670e-stable` v20. Saunaboardet kørte v19 og har været tavst siden 2026-12-23
-kl. 14:58. Det henter v20, når det bliver genstartet.
+Udgivet pr. 2026-12-25: `a7670e` v15, `a7670e-stable` v21. Saunaboardet har kørt v20 siden 2026-12-24 kl. 13:50 uden
+genstarter, men endnu ikke i en varm sauna.
 
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
@@ -64,6 +64,11 @@ er forsyningen altid tændt, så fejlen ses kun på batteri.
 - Testet på batteri uden dyk efter dvale, og watchdoggen med en fremprovokeret låsning
   (`-DCRASH_TEST_STEP=20 -DCRASH_TEST_HANG -DAWAKE_LIMIT_SEC=15`). Ikke testet før udgivelsen: upload og strømforbruget
   i dvale.
+
+v21 (udgivet til `a7670e-stable` 2026-12-25): v20 sendte næsten aldrig LTE-signalet (field6), fordi modemmet svarede
+"ukendt" (99) på `AT+CSQ`. Formentlig er det hurtigere på nettet, når forsyningen holdes tændt, og har ikke målt signalet
+endnu. Programmet spørger nu igen hvert sekund i op til 10 sekunder. Kun bygget, ikke testet på hardware før udgivelsen,
+fordi testboardet mangler SIM-kort.
 
 ## Faste regler
 
