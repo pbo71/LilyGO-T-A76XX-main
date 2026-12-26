@@ -50,7 +50,7 @@
 #endif
 
 // Firmware version: raise it for every OTA release (tools/ota_publish.py reads it from here)
-#define FIRMWARE_VERSION 21
+#define FIRMWARE_VERSION 22
 
 // OTA settings. The firmware holds no secrets (they live in NVS), so it can be hosted publicly.
 // The folder comes from NVS ("ota_dir"), so one binary can follow a test or a stable folder.
@@ -108,6 +108,10 @@
 //   field7 why this report was sent (REPORT_REASON_*), field8 the last real reset since the previous
 //   upload: 100 * the step it happened in (STEP_*) + esp_reset_reason_t, 8 = none, only deep sleep
 //   wakes. Fields 7-8 are diagnostics (version 18, the step since version 19).
+//   Since version 22 field8 also tells about a report that failed without a reset, and that goes first:
+//   10000 * HTTP result + 100 * the step it stopped in. The HTTP result is 0 before the request or when
+//   the modem refused it, 1 without an answer, otherwise the status (200: ThingSpeak did not store it).
+//   3200 = no registration, 7135200 = HTTP error 713. The last two digits are 00, never so for a reset.
 //   A missing or faulty sensor leaves its field out.
 // Report reasons for field7
 #define REPORT_REASON_DUE 1       // The normal interval has passed
@@ -116,6 +120,8 @@
 #define REPORT_REASON_OTA 4       // A new OTA image confirms that it can upload
 #define REPORT_REASON_RETRY 5     // The ESP32 crashed during this report, so it is tried again
 #define REPORT_CRASH_RETRIES 2    // Then wait for the next normal report
+#define REPORT_REASON_FAILED 6    // The previous report did not get through, so it is tried again
+#define REPORT_FAIL_RETRIES 2     // One sample interval apart, then the normal schedule until one gets through
 
 // Steps for field8: how far the program was when the ESP32 was reset
 #define STEP_UNKNOWN 0            // Power-on, or the first start of a new build
@@ -178,6 +184,8 @@ RTC_NOINIT_ATTR time_t last_extra_time;        // Last report sent early because
 RTC_NOINIT_ATTR uint32_t program_step;         // STEP_*, tells after a reset where it happened
 RTC_NOINIT_ATTR uint32_t crash_retries;        // Retries of the current report after a crash
 RTC_NOINIT_ATTR uint32_t modem_supply_held;    // 1: the modem supply is kept on in deep sleep
+RTC_NOINIT_ATTR uint32_t failed_reports;       // Reports in a row that did not get through
+RTC_NOINIT_ATTR uint32_t failed_code;          // For field8: where the first of them stopped, 0 = none
 // RTC memory survives deep sleep, also across an OTA update to a build with a different layout, and is
 // random after power-on. The magic tells whether the data above was written by this exact build.
 #define RTC_MAGIC (0xA7670000UL | FIRMWARE_VERSION)
@@ -194,6 +202,8 @@ void resetRtcState()
     program_step = STEP_UNKNOWN;
     crash_retries = 0;
     modem_supply_held = 0;
+    failed_reports = 0;
+    failed_code = 0;
     rtc_magic = RTC_MAGIC;
 }
 
@@ -241,6 +251,19 @@ void markStep(uint32_t step)
         for (;;) {}
     }
 #endif
+}
+
+// The report did not get through: remember where it stopped, and let the next wake try again
+uint32_t http_result = 0;  // Of the last upload attempt, see field8
+
+void noteReportFailed()
+{
+    failed_reports++;
+    if (failed_code == 0) {
+        failed_code = 10000 * http_result + 100 * program_step;
+    }
+    Serial.printf("Report failed in step %u, HTTP result %u (%u in a row)\n", (unsigned)program_step,
+                  (unsigned)http_result, (unsigned)failed_reports);
 }
 
 // Secrets and OTA state, stored in NVS (written once by the T-A7670X-provision build)
@@ -817,6 +840,9 @@ void sendLowBatterySMS(uint32_t voltage)
 
 void powerModemDown()
 {
+    if (program_step >= STEP_MODEM_POWER && program_step < STEP_UPLOADED) {
+        noteReportFailed();
+    }
     markStep(STEP_MODEM_OFF);
     // Read battery voltage to determine sleep duration
     uint32_t battery_voltage = analogReadMilliVolts(BOARD_BAT_ADC_PIN) * 2;
@@ -1143,6 +1169,12 @@ void setup()
         decision.heating = decision.heating || last_report_heating != 0;  // As the interrupted attempt saw it
     }
 
+    // The previous report did not get through: try again now instead of leaving a gap of 30-60 minutes
+    bool fail_retry = !crash_retry && failed_reports > 0 && failed_reports <= REPORT_FAIL_RETRIES;
+    if (fail_retry) {
+        decision.heating = decision.heating || last_report_heating != 0;
+    }
+
     // Schedule. A new OTA image and a board without a clock always report, to confirm or to get the time
     if (haveValidTime() && !otaPendingVerify()) {
         if (!inActiveHours()) {
@@ -1153,14 +1185,15 @@ void setup()
         Serial.printf("Schedule: last report %lld s ago at %.1f C (rising %u), last extra %lld s ago, interval %u s -> %s\n",
                       (long long)(time(NULL) - last_report_time), last_report_temp, last_report_heating,
                       last_extra_time ? (long long)(time(NULL) - last_extra_time) : -1LL, decision.interval,
-                      crash_retry ? "retry after a crash" : decision.due ? "report due" : decision.extra ? "extra report, temperature rising" : "no report");
-        if (!crash_retry && !decision.due && !decision.extra) {
+                      crash_retry ? "retry after a crash" : fail_retry ? "retry after a failed report" : decision.due ? "report due" : decision.extra ? "extra report, temperature rising" : "no report");
+        if (!crash_retry && !fail_retry && !decision.due && !decision.extra) {
             sleepWithoutModem(SAMPLE_INTERVAL_SEC);
         }
     }
     uint8_t report_reason = !haveValidTime() ? REPORT_REASON_NO_CLOCK
                             : otaPendingVerify() ? REPORT_REASON_OTA
                             : crash_retry ? REPORT_REASON_RETRY
+                            : fail_retry ? REPORT_REASON_FAILED
                             : decision.due ? REPORT_REASON_DUE : REPORT_REASON_EXTRA;
     Serial.printf("Report reason: %u\n", report_reason);
 
@@ -1317,9 +1350,11 @@ void setup()
             // Deinit watchdog before sleep
             esp_task_wdt_delete(NULL);
             esp_task_wdt_deinit();
-            // Sleep 30 minutes before retry, with the supply off: that also resets a hung modem
+            // Sleep with the supply off: that also resets a hung modem. 30 minutes when the retries are used
+            noteReportFailed();
             modem_supply_held = 0;
-            esp_sleep_enable_timer_wakeup(30 * 60 * uS_TO_S_FACTOR);
+            uint32_t recovery_sec = failed_reports <= REPORT_FAIL_RETRIES ? SAMPLE_INTERVAL_SEC : 30 * 60;
+            esp_sleep_enable_timer_wakeup((uint64_t)recovery_sec * uS_TO_S_FACTOR);
             enterDeepSleep();
         }
     }
@@ -1522,6 +1557,9 @@ void setup()
     unsigned reset_code = prefs.getUInt("rst_code", ESP_RST_DEEPSLEEP);
     Serial.printf("Last reset since the previous upload: code %u, step %u (%s)\n", reset_code, reset_code / 100,
                   resetReasonToStr((esp_reset_reason_t)(reset_code % 100)));
+    // A failed report goes first; the reset stays in NVS for the next report
+    unsigned diagnostic_code = failed_code != 0 ? failed_code : reset_code;
+    Serial.printf("Failed reports before this one: %u, code %u\n", (unsigned)failed_reports, (unsigned)failed_code);
 
     // Initialize HTTPS
     markStep(STEP_HTTP_START);
@@ -1538,6 +1576,8 @@ void setup()
         httpRetry = 0;
     }
     bool sent_successfully = false;
+    bool rejected = false;       // ThingSpeak answered, but did not store the data
+    bool earlier_request = false;
 
     while (httpRetry-- && !sent_successfully)
     {
@@ -1565,7 +1605,7 @@ void setup()
             used += snprintf(str + used, MAX_URL_LENGTH - used, "&field6=%d", signal_dbm);
         }
         if (used < MAX_URL_LENGTH) {
-            used += snprintf(str + used, MAX_URL_LENGTH - used, "&field7=%u&field8=%u", report_reason, reset_code);
+            used += snprintf(str + used, MAX_URL_LENGTH - used, "&field7=%u&field8=%u", report_reason, diagnostic_code);
         }
 
         printMaskedUrl("Request URL with data: ", str);
@@ -1573,6 +1613,8 @@ void setup()
         if (!modem.https_set_url(str))
         {
             Serial.println("Failed to set URL, retrying...");
+            markStep(STEP_HTTP_START);
+            http_result = 0;
             delay(2000);
             continue;
         }
@@ -1582,8 +1624,10 @@ void setup()
         markStep(STEP_HTTP_SEND);
         int httpCode = modem.https_get();
         markStep(STEP_HTTP_ANSWER);
+        http_result = httpCode < 0 ? 1 : httpCode;
         if (httpCode != 200)
         {
+            earlier_request = true;
             Serial.print("HTTP get failed ! error code = ");
             Serial.println(httpCode);
             delay(2000);
@@ -1603,6 +1647,11 @@ void setup()
         Serial.print("HTTP body : ");
         Serial.println(body);
 
+        // ThingSpeak answers with the entry number, or 0 when it did not store the data. After an earlier
+        // request in this run, 0 can also mean that the earlier one got through (at most one per 15 s)
+        body.trim();
+        rejected = body == "0" && !earlier_request;
+
         sent_successfully = true;
         delay(1000);
     }
@@ -1611,14 +1660,26 @@ void setup()
         Serial.println("Failed to send data after retries");
     }
 
-    markStep(STEP_UPLOADED);
+    if (rejected) {
+        Serial.println("ThingSpeak did not store the data");
+        noteReportFailed();
+    }
+    if (sent_successfully || upload_skipped) {
+        markStep(STEP_UPLOADED);  // Otherwise powerModemDown() notes the failed report
+    }
 
     // Data reached ThingSpeak: the new firmware works well enough to keep
     if (sent_successfully) {
         otaConfirmIfPending();
-        if (prefs.isKey("rst_code")) {
-            prefs.remove("rst_code");  // Reported in field8
+    }
+    if (sent_successfully && !rejected) {
+        // Reported in field8
+        if (failed_code != 0) {
+            failed_code = 0;
+        } else if (prefs.isKey("rst_code")) {
+            prefs.remove("rst_code");
         }
+        failed_reports = 0;
     }
 
     // The day's value is on ThingSpeak: start the next 24 h period from here

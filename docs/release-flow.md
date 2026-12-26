@@ -70,6 +70,13 @@ v21 (udgivet til `a7670e-stable` 2026-12-25): v20 sendte næsten aldrig LTE-sign
 endnu. Programmet spørger nu igen hvert sekund i op til 10 sekunder. Kun bygget, ikke testet på hardware før udgivelsen,
 fordi testboardet mangler SIM-kort.
 
+v22 (**ikke udgivet**, skrevet 2026-12-26): på v21 mangler der enkelte meldinger, uden at boardet genstarter (4 på et døgn, alle
+med varm sauna, årsag ukendt). v21 skal først køre uforstyrret til omkring nytår; derefter besluttes det, om v22 skal ud.
+- En melding, der ikke kommer frem, prøves igen efter 5 minutter, højst to gange, derefter normal plan (field7 = 6).
+- field8 viser, hvor den fejlede: 10000 * HTTP-resultat + 100 * trin (fx 3200 = kom ikke på nettet, 7135200 = HTTP-fejl 713).
+  De sidste to cifre er altid 00, i modsætning til koden for en genstart.
+- Testet på testboardet: schedule-testen og det rigtige build uden SIM-kort. Ikke testet: upload og HTTP-koderne.
+
 ## Faste regler
 
 - `secrets.h` (`examples/A7670ETest/secrets.h`, `s3/S3Firmware/src/secrets.h`) og `web/config.php`

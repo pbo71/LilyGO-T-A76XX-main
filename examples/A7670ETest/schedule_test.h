@@ -107,7 +107,7 @@ void testReport(bool extra)
     test_reports++;
     time_t start = test_true_ms / 1000;
     bool lost = start >= TEST_START + 12 * 3600 + 50 * 60 && start < TEST_START + 13 * 3600 + 40 * 60;
-    Serial.printf("TEST v17 report %u at %s (clock %s): %.0f C%s%s\n", test_reports, testTimeText(start),
+    Serial.printf("TEST new report %u at %s (clock %s): %.0f C%s%s\n", test_reports, testTimeText(start),
                   testTimeText(time(NULL)), last_report_temp, extra ? ", extra" : "", lost ? ", LOST" : "");
     test_true_ms += TEST_MODEM_SEC * 1000;
     testSetClock(time(NULL) + TEST_MODEM_SEC);
@@ -118,6 +118,11 @@ void testReport(bool extra)
         char header[64];
         strftime(header, sizeof(header), "Date: %a, %d %b %Y %H:%M:%S GMT\r\n", &tm);
         syncTimeFromHTTP(String(header));
+        failed_reports = 0;
+        failed_code = 0;
+    } else {
+        program_step = STEP_REGISTRATION;
+        noteReportFailed();
     }
     testSleep(SAMPLE_INTERVAL_SEC);
 }
