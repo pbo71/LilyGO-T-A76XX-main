@@ -31,8 +31,8 @@ Lokale kloner ligger side om side: `source/repos/LilyGO-T-A76XX-main` og `source
 Testboardet og saunaboardet kører **samme binære fil**. Forskellen ligger i NVS:
 ThingSpeak-nøgle, SMS-nummer og eventuelt OTA-mappen (`ota_dir`).
 
-Udgivet pr. 2026-12-25: `a7670e` v15, `a7670e-stable` v21. Saunaboardet har kørt v20 siden 2026-12-24 kl. 13:50 uden
-genstarter, men endnu ikke i en varm sauna.
+Udgivet pr. 2026-12-26: `a7670e` v15, `a7670e-stable` v22. Saunaboardet har kørt v20/v21 siden 2026-12-24 kl. 13:50 uden
+genstarter, også i en varm sauna. Det henter v22 ved næste daglige tjek.
 
 v16 læser indeføleren som DS18B20 på GPIO18 og har ingen Bluetooth. Testboardet (`a7670e`) må først få v16,
 når dets MAX6675 er skiftet til en DS18B20, ellers mister det indetemperaturen.
@@ -70,8 +70,9 @@ v21 (udgivet til `a7670e-stable` 2026-12-25): v20 sendte næsten aldrig LTE-sign
 endnu. Programmet spørger nu igen hvert sekund i op til 10 sekunder. Kun bygget, ikke testet på hardware før udgivelsen,
 fordi testboardet mangler SIM-kort.
 
-v22 (**ikke udgivet**, skrevet 2026-12-26): på v21 mangler der enkelte meldinger, uden at boardet genstarter (4 på et døgn, alle
-med varm sauna, årsag ukendt). v21 skal først køre uforstyrret til omkring nytår; derefter besluttes det, om v22 skal ud.
+v22 (udgivet til `a7670e-stable` 2026-12-26): på v21 manglede der enkelte meldinger, uden at boardet genstartede (4 på et
+døgn, alle med varm sauna), og 2026-12-26 var det tavst fra kl. 15:59 til 17:54 og kom selv tilbage med svagere signal
+(-89 dBm mod normalt -77). Årsagen er ukendt; mobilforbindelsen, antennen eller modemmet er mistænkt.
 - En melding, der ikke kommer frem, prøves igen efter 5 minutter, højst to gange, derefter normal plan (field7 = 6).
 - field8 viser, hvor den fejlede: 10000 * HTTP-resultat + 100 * trin (fx 3200 = kom ikke på nettet, 7135200 = HTTP-fejl 713).
   De sidste to cifre er altid 00, i modsætning til koden for en genstart.
